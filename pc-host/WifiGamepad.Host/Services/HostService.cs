@@ -244,13 +244,24 @@ public sealed class HostService : IAsyncDisposable
 
     private async Task HandlePingAsync(string json)
     {
+        if (ConnectedDevice is null)
+            return;
+
         var ping = ProtocolSerializer.Deserialize<PingMessage>(json);
-        if (ping is null) return;
+        if (ping is null)
+            return;
 
-        var pong = new PongMessage { Timestamp = ping.Timestamp };
-        await _wsServer.SendAsync(ProtocolSerializer.Serialize(pong));
+        // Keep the connection alive even when no controller input is sent.
+        ConnectedDevice.LastInputAt = DateTime.UtcNow;
+
+        var pong = new PongMessage
+        {
+            Timestamp = ping.Timestamp
+        };
+
+        await _wsServer.SendAsync(
+            ProtocolSerializer.Serialize(pong));
     }
-
     public string GetPairingPin() => _pairing.CurrentPin;
 
     public string GetQrCodeData() =>
@@ -285,6 +296,10 @@ public sealed class HostService : IAsyncDisposable
                     StatusMessage?.Invoke($"⚠ Connection timed out ({device.DeviceName} silent for {idle.TotalSeconds:F0}s)");
                     await DisconnectClientAsync().ConfigureAwait(false);
                 }
+                Log.Information(
+                "Watchdog: Device={Device}, Idle={Idle:F1}s",
+                device.DeviceName,
+                idle.TotalSeconds);
             }
         }
         catch (OperationCanceledException)

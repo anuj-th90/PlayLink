@@ -21,7 +21,8 @@ class GamepadWebSocketClient @Inject constructor(
         private const val TAG = "WsClient"
         private const val HEARTBEAT_INTERVAL_MS = 3_000L
         private const val RECONNECT_DELAY_MS = 2_000L
-        private const val INPUT_THROTTLE_MS = 16L  // ~60 Hz max
+        private const val INPUT_THROTTLE_MS = 16L        // ~60 Hz max send rate
+        private const val INPUT_KEEPALIVE_MS = 100L      // send at least every 100ms even if unchanged
     }
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
@@ -75,8 +76,10 @@ class GamepadWebSocketClient @Inject constructor(
         if (_connectionState.value !is ConnectionState.Connected) return
 
         val now = System.currentTimeMillis()
-        // Throttle: skip if last send was too recent AND state is unchanged
-        if (input == lastInput && now - lastInputSentMs < INPUT_THROTTLE_MS) return
+        val elapsed = now - lastInputSentMs
+        // Skip: too soon AND state unchanged AND not yet past keepalive deadline
+        if (input == lastInput && elapsed < INPUT_THROTTLE_MS) return
+        if (input == lastInput && elapsed < INPUT_KEEPALIVE_MS) return
 
         lastInput = input
         lastInputSentMs = now
@@ -112,11 +115,31 @@ class GamepadWebSocketClient @Inject constructor(
         }
     }
 
-    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-        Log.w(TAG, "WebSocket failure: ${t.message}")
+    override fun onFailure(
+        webSocket: WebSocket,
+        t: Throwable,
+        response: Response?
+    ) {
+        val error = buildString {
+            append("Connection failed: ")
+            append(t::class.simpleName ?: "UnknownException")
+            append(": ")
+            append(t.message ?: "No error message")
+
+            if (response != null) {
+                append(" | HTTP Status: ")
+                append(response.code)
+                append(" | HTTP Message: ")
+                append(response.message)
+            }
+        }
+
+        Log.e(TAG, error, t)
+
         heartbeatJob?.cancel()
         this.webSocket = null
-        _connectionState.value = ConnectionState.Error("Connection failed: ${t.message}")
+
+        _connectionState.value = ConnectionState.Error(error)
     }
 
     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

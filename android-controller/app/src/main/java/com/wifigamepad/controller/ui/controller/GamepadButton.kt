@@ -84,10 +84,16 @@ fun GamepadButtonCircle(
             )
         )
         drawText(
-            textLayoutResult = measured,
+            textMeasurer = textMeasurer,
+            text = label,
             topLeft = Offset(
                 x = center.x - measured.size.width / 2f,
                 y = center.y - measured.size.height / 2f
+            ),
+            style = TextStyle(
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (pressed) Color.White else Color.White.copy(alpha = 0.8f)
             )
         )
     }
@@ -154,10 +160,16 @@ private fun DPadButton(
             style = TextStyle(fontSize = 16.sp, color = color, fontWeight = FontWeight.Bold)
         )
         drawText(
-            measured,
+            textMeasurer = textMeasurer,
+            text = label,
             topLeft = Offset(
                 (this.size.width - measured.size.width) / 2f,
                 (this.size.height - measured.size.height) / 2f
+            ),
+            style = TextStyle(
+                fontSize = 16.sp,
+                color = color,
+                fontWeight = FontWeight.Bold
             )
         )
     }
@@ -209,10 +221,16 @@ fun BumperButton(
             )
         )
         drawText(
-            measured,
+            textMeasurer = textMeasurer,
+            text = label,
             topLeft = Offset(
-                (size.width - measured.size.width) / 2f,
-                (size.height - measured.size.height) / 2f
+                (this.size.width - measured.size.width) / 2f,
+                (this.size.height - measured.size.height) / 2f
+            ),
+            style = TextStyle(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (pressed) Color.White else Color.White.copy(alpha = 0.6f)
             )
         )
     }
@@ -250,6 +268,17 @@ fun CenterButton(
             center = c, style = Stroke(1.5f))
         val measured = textMeasurer.measure(label,
             style = TextStyle(fontSize = 11.sp, color = accentColor.copy(alpha = if (pressed) 1f else 0.6f)))
-        drawText(measured, Offset(c.x - measured.size.width / 2f, c.y - measured.size.height / 2f))
+        drawText(
+            textMeasurer = textMeasurer,
+            text = label,
+            topLeft = Offset(
+                c.x - measured.size.width / 2f,
+                c.y - measured.size.height / 2f
+            ),
+            style = TextStyle(
+                fontSize = 11.sp,
+                color = accentColor.copy(alpha = if (pressed) 1f else 0.6f)
+            )
+        )
     }
 }

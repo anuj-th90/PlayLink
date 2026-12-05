@@ -171,7 +171,7 @@ fun ConnectionScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = viewModel::toggleQrScanner,
-                    colors = OutlinedButtonDefaults.outlinedButtonColors(contentColor = GreenAccent),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GreenAccent),
                     border = BorderStroke(1.dp, GreenAccent),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -182,7 +182,7 @@ fun ConnectionScreen(
                 }
                 OutlinedButton(
                     onClick = viewModel::toggleManualEntry,
-                    colors = OutlinedButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
                     border = BorderStroke(1.dp, BorderColor),
                     modifier = Modifier.weight(1f)
                 ) {

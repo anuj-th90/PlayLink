@@ -35,8 +35,7 @@ fun PlayLinkApp(
                     navController.navigate(Routes.CONTROLLER) {
                         popUpTo(Routes.CONNECTION) { inclusive = true }
                     }
-                },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                }
             )
         }
 
