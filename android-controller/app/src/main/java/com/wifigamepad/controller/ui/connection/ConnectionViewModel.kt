@@ -39,8 +39,6 @@ class ConnectionViewModel @Inject constructor(
         get() = _ui.value.connectionState is ConnectionState.Connected
 
     init {
-        wsClient.setScope(viewModelScope)
-
         // Load saved prefs
         viewModelScope.launch {
             combine(

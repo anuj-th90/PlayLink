@@ -1,6 +1,7 @@
 package com.wifigamepad.controller.network
 
 import android.util.Log
+import com.wifigamepad.controller.di.ApplicationScope
 import com.wifigamepad.controller.domain.model.ConnectionState
 import com.wifigamepad.controller.domain.model.ControllerInput
 import com.wifigamepad.controller.domain.model.DiscoveredHost
@@ -14,13 +15,13 @@ import javax.inject.Singleton
 
 @Singleton
 class GamepadWebSocketClient @Inject constructor(
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    @ApplicationScope private val appScope: CoroutineScope   // survives all ViewModel lifecycles
 ) : WebSocketListener() {
 
     companion object {
         private const val TAG = "WsClient"
         private const val HEARTBEAT_INTERVAL_MS = 3_000L
-        private const val RECONNECT_DELAY_MS = 2_000L
         private const val INPUT_THROTTLE_MS = 16L        // ~60 Hz max send rate
         private const val INPUT_KEEPALIVE_MS = 100L      // send at least every 100ms even if unchanged
     }
@@ -35,15 +36,12 @@ class GamepadWebSocketClient @Inject constructor(
     private var deviceName: String = "Android"
 
     private var heartbeatJob: Job? = null
-    private var scope: CoroutineScope? = null
 
     // Last sent input state for change detection
     private var lastInput: ControllerInput? = null
     private var lastInputSentMs = 0L
 
     // ─── Public API ───────────────────────────────────────────────────────────
-
-    fun setScope(coroutineScope: CoroutineScope) { scope = coroutineScope }
 
     fun connect(host: DiscoveredHost, pin: String, name: String) {
         pendingHost = host
@@ -69,7 +67,7 @@ class GamepadWebSocketClient @Inject constructor(
 
     /**
      * Sends the current controller input state.
-     * Throttles to ~60 Hz and skips duplicate states.
+     * Throttles to ~60 Hz; always sends after INPUT_KEEPALIVE_MS even if state unchanged.
      */
     fun sendInput(input: ControllerInput) {
         val ws = webSocket ?: return
@@ -77,9 +75,11 @@ class GamepadWebSocketClient @Inject constructor(
 
         val now = System.currentTimeMillis()
         val elapsed = now - lastInputSentMs
-        // Skip: too soon AND state unchanged AND not yet past keepalive deadline
-        if (input == lastInput && elapsed < INPUT_THROTTLE_MS) return
+
+        // Skip only when: state unchanged AND within the keepalive window
         if (input == lastInput && elapsed < INPUT_KEEPALIVE_MS) return
+        // Also skip when: state changed but we're within the throttle window
+        if (input != lastInput && elapsed < INPUT_THROTTLE_MS) return
 
         lastInput = input
         lastInputSentMs = now
@@ -185,7 +185,8 @@ class GamepadWebSocketClient @Inject constructor(
 
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
-        heartbeatJob = scope?.launch {
+        // Uses appScope — outlives any ViewModel, stays alive for the whole session
+        heartbeatJob = appScope.launch {
             while (isActive) {
                 delay(HEARTBEAT_INTERVAL_MS)
                 val ws = webSocket ?: break
