@@ -1,0 +1,84 @@
+<Window x:Class="WifiGamepad.Host.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:WifiGamepad.Host.ViewModels"
+        xmlns:v="clr-namespace:WifiGamepad.Host.Views"
+        Title="WiFi Gamepad Host"
+        Height="700" Width="1000"
+        MinHeight="600" MinWidth="800"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BackgroundDarkBrush}">
+
+  <Window.DataContext>
+    <Binding/>
+  </Window.DataContext>
+
+  <!-- Data templates for navigation -->
+  <Window.Resources>
+    <DataTemplate DataType="{x:Type vm:DashboardViewModel}">
+      <v:DashboardView/>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ControllerTestViewModel}">
+      <v:ControllerTestView/>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
+      <v:SettingsView/>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="200"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- ═══ Sidebar ════════════════════════════════════════════════════════════ -->
+    <Border Grid.Column="0"
+            Background="{StaticResource BackgroundMediumBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,1,0">
+      <DockPanel>
+        <!-- Logo area -->
+        <StackPanel DockPanel.Dock="Top" Margin="16,24,16,32">
+          <TextBlock Text="🎮" FontSize="32" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+          <TextBlock Text="WiFi Gamepad" Style="{StaticResource H2}"
+                     HorizontalAlignment="Center"/>
+          <TextBlock Text="Host Application" Style="{StaticResource Caption}"
+                     HorizontalAlignment="Center" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <!-- Navigation -->
+        <StackPanel DockPanel.Dock="Top" Margin="8,0">
+          <RadioButton Content="Dashboard"
+                       Tag="📊"
+                       Style="{StaticResource NavButton}"
+                       GroupName="Nav"
+                       IsChecked="True"
+                       Command="{Binding NavigateToDashboardCommand}"/>
+          <RadioButton Content="Controller Test"
+                       Tag="🕹"
+                       Style="{StaticResource NavButton}"
+                       GroupName="Nav"
+                       Command="{Binding NavigateToControllerTestCommand}"/>
+          <RadioButton Content="Settings"
+                       Tag="⚙"
+                       Style="{StaticResource NavButton}"
+                       GroupName="Nav"
+                       Command="{Binding NavigateToSettingsCommand}"/>
+        </StackPanel>
+
+        <!-- Version at bottom -->
+        <TextBlock DockPanel.Dock="Bottom"
+                   Text="v1.0.0"
+                   Style="{StaticResource Caption}"
+                   HorizontalAlignment="Center"
+                   Margin="0,0,0,16"/>
+      </DockPanel>
+    </Border>
+
+    <!-- ═══ Content area ════════════════════════════════════════════════════════ -->
+    <ContentPresenter Grid.Column="1"
+                      Content="{Binding CurrentPage}"
+                      Margin="0"/>
+  </Grid>
+</Window>

@@ -1,0 +1,50 @@
+<UserControl x:Class="WifiGamepad.Host.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource BackgroundDarkBrush}">
+  <ScrollViewer>
+    <StackPanel Margin="24">
+      <TextBlock Text="Settings" Style="{StaticResource H1}" Margin="0,0,0,20"/>
+
+      <!-- Virtual gamepad driver -->
+      <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+        <StackPanel>
+          <TextBlock Text="Virtual Gamepad Driver" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+          <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="140"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Adapter" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{Binding GamepadAdapter}"
+                       Style="{StaticResource Body}" TextWrapping="Wrap"/>
+          </Grid>
+          <Border Background="{StaticResource BackgroundElevatedBrush}"
+                  CornerRadius="4" Padding="12,8" Margin="0,8,0,0">
+            <TextBlock Text="{Binding ViGEmInstallNote}"
+                       Style="{StaticResource Body}"
+                       TextWrapping="Wrap" LineHeight="20"/>
+          </Border>
+          <Button Content="Open ViGEmBus Releases Page"
+                  Style="{StaticResource SecondaryButton}"
+                  Margin="0,12,0,0"
+                  HorizontalAlignment="Left"
+                  Click="OpenViGEmLink_Click"/>
+        </StackPanel>
+      </Border>
+
+      <!-- About -->
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Text="About" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+          <TextBlock Text="WiFi Gamepad Host v1.0.0" Style="{StaticResource Body}" Margin="0,0,0,4"/>
+          <TextBlock Text="Turns your Android phone into a wireless Xbox controller over Wi-Fi."
+                     Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+          <Separator Margin="0,12"/>
+          <TextBlock Text="Protocol: WebSocket + UDP Discovery | Port 55556 (WS) + 55557 (UDP)"
+                     Style="{StaticResource Caption}"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

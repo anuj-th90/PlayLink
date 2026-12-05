@@ -1,0 +1,174 @@
+package com.wifigamepad.controller.network
+
+import android.util.Log
+import com.wifigamepad.controller.domain.model.ConnectionState
+import com.wifigamepad.controller.domain.model.ControllerInput
+import com.wifigamepad.controller.domain.model.DiscoveredHost
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.*
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class GamepadWebSocketClient @Inject constructor(
+    private val okHttpClient: OkHttpClient
+) : WebSocketListener() {
+
+    companion object {
+        private const val TAG = "WsClient"
+        private const val HEARTBEAT_INTERVAL_MS = 3_000L
+        private const val RECONNECT_DELAY_MS = 2_000L
+        private const val INPUT_THROTTLE_MS = 16L  // ~60 Hz max
+    }
+
+    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+    val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
+
+    private var webSocket: WebSocket? = null
+    private var sequence = 0L
+    private var pendingHost: DiscoveredHost? = null
+    private var pendingPin: String = ""
+    private var deviceName: String = "Android"
+
+    private var heartbeatJob: Job? = null
+    private var scope: CoroutineScope? = null
+
+    // Last sent input state for change detection
+    private var lastInput: ControllerInput? = null
+    private var lastInputSentMs = 0L
+
+    // ─── Public API ───────────────────────────────────────────────────────────
+
+    fun setScope(coroutineScope: CoroutineScope) { scope = coroutineScope }
+
+    fun connect(host: DiscoveredHost, pin: String, name: String) {
+        pendingHost = host
+        pendingPin = pin
+        deviceName = name
+        doConnect(host)
+    }
+
+    fun disconnect(reason: String = "user_disconnect") {
+        heartbeatJob?.cancel()
+        val ws = webSocket
+        if (ws != null) {
+            val msg = ProtocolJson.encodeToString(
+                DisconnectMessage.serializer(),
+                DisconnectMessage(type = "disconnect", reason = reason)
+            )
+            ws.send(msg)
+            ws.close(1000, reason)
+            webSocket = null
+        }
+        _connectionState.value = ConnectionState.Disconnected
+    }
+
+    /**
+     * Sends the current controller input state.
+     * Throttles to ~60 Hz and skips duplicate states.
+     */
+    fun sendInput(input: ControllerInput) {
+        val ws = webSocket ?: return
+        if (_connectionState.value !is ConnectionState.Connected) return
+
+        val now = System.currentTimeMillis()
+        // Throttle: skip if last send was too recent AND state is unchanged
+        if (input == lastInput && now - lastInputSentMs < INPUT_THROTTLE_MS) return
+
+        lastInput = input
+        lastInputSentMs = now
+
+        val msg = input.toInputMessage(++sequence)
+        val json = ProtocolJson.encodeToString(InputMessage.serializer(), msg)
+        ws.send(json)
+    }
+
+    // ─── WebSocketListener ────────────────────────────────────────────────────
+
+    override fun onOpen(webSocket: WebSocket, response: Response) {
+        Log.i(TAG, "WebSocket opened")
+        this.webSocket = webSocket
+        val host = pendingHost ?: return
+
+        _connectionState.value = ConnectionState.PairingPending(host)
+
+        // Send pairing request
+        val pairMsg = PairMessage(pin = pendingPin, deviceName = deviceName)
+        webSocket.send(ProtocolJson.encodeToString(PairMessage.serializer(), pairMsg))
+    }
+
+    override fun onMessage(webSocket: WebSocket, text: String) {
+        Log.d(TAG, "Received: $text")
+        when (peekType(text)) {
+            "pair_result" -> handlePairResult(text)
+            "pong" -> { /* heartbeat acknowledged */ }
+            "disconnect" -> {
+                Log.i(TAG, "Server requested disconnect")
+                handleServerDisconnect()
+            }
+        }
+    }
+
+    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        Log.w(TAG, "WebSocket failure: ${t.message}")
+        heartbeatJob?.cancel()
+        this.webSocket = null
+        _connectionState.value = ConnectionState.Error("Connection failed: ${t.message}")
+    }
+
+    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        Log.i(TAG, "WebSocket closed: $reason")
+        heartbeatJob?.cancel()
+        this.webSocket = null
+        _connectionState.value = ConnectionState.Disconnected
+    }
+
+    // ─── Private helpers ──────────────────────────────────────────────────────
+
+    private fun doConnect(host: DiscoveredHost) {
+        _connectionState.value = ConnectionState.Connecting(host)
+        val url = "ws://${host.ip}:${host.port}/ws"
+        Log.i(TAG, "Connecting to $url")
+
+        val request = Request.Builder().url(url).build()
+        okHttpClient.newWebSocket(request, this)
+    }
+
+    private fun handlePairResult(json: String) {
+        val result = runCatching {
+            ProtocolJson.decodeFromString(PairResultMessage.serializer(), json)
+        }.getOrNull() ?: return
+
+        val host = pendingHost ?: return
+        if (result.success) {
+            _connectionState.value = ConnectionState.Connected(host, deviceName)
+            startHeartbeat()
+        } else {
+            _connectionState.value = ConnectionState.Error("Pairing failed: ${result.message}")
+            webSocket?.close(1000, "pair_failed")
+            webSocket = null
+        }
+    }
+
+    private fun handleServerDisconnect() {
+        heartbeatJob?.cancel()
+        webSocket?.close(1000, "server_disconnect")
+        webSocket = null
+        _connectionState.value = ConnectionState.Disconnected
+    }
+
+    private fun startHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope?.launch {
+            while (isActive) {
+                delay(HEARTBEAT_INTERVAL_MS)
+                val ws = webSocket ?: break
+                val ping = PingMessage(timestamp = System.currentTimeMillis())
+                ws.send(ProtocolJson.encodeToString(PingMessage.serializer(), ping))
+            }
+        }
+    }
+}

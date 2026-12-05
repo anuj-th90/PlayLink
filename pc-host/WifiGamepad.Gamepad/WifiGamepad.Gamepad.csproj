@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <!--
+      ViGEmBus Driver Dependency
+      ==========================
+      ViGEmBus is an open-source Windows kernel-mode bus driver that emulates
+      Xbox 360 and DualShock 4 controllers. It is maintained by the community
+      at: https://github.com/nefarius/ViGEmBus
+
+      IMPORTANT: The driver must be installed separately on the target PC.
+      Download the installer from: https://github.com/nefarius/ViGEmBus/releases
+      
+      If ViGEmBus is not installed, the application falls back to MockVirtualGamepad,
+      which logs inputs but does NOT create a real controller device.
+      
+      The .NET client library targets .NET Standard 2.0 and is compatible with .NET 10.
+    -->
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <PackageReference Include="Serilog" Version="4.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WifiGamepad.Core\WifiGamepad.Core.csproj" />
+  </ItemGroup>
+</Project>

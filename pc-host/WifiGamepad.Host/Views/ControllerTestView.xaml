@@ -1,0 +1,303 @@
+<UserControl x:Class="WifiGamepad.Host.Views.ControllerTestView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:WifiGamepad.Host.Converters"
+             Background="{StaticResource BackgroundDarkBrush}">
+
+  <UserControl.Resources>
+    <conv:BoolToColorConverter 
+      x:Key="BoolToGreen"
+      TrueColor="#FF00D084"
+      FalseColor="#FF666666"/>
+
+    <!-- Button indicator style -->
+    <Style x:Key="ButtonIndicator" TargetType="Border">
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="CornerRadius" Value="22"/>
+      <Setter Property="BorderThickness" Value="2"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- Converter: bool → pressed color -->
+    <Style x:Key="ActiveButton" TargetType="Border" BasedOn="{StaticResource ButtonIndicator}">
+      <Setter Property="Background" Value="{StaticResource BackgroundElevatedBrush}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsPressed}" Value="True">
+          <Setter Property="Background" Value="{StaticResource AccentGreenBrush}"/>
+          <Setter Property="BorderBrush" Value="{StaticResource AccentGreenBrush}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24">
+      <TextBlock Text="Controller Test" Style="{StaticResource H1}" Margin="0,0,0,4"/>
+      <TextBlock Text="Real-time input visualization — inputs update as received from the mobile device."
+                 Style="{StaticResource Caption}" Margin="0,0,0,20"/>
+
+      <!-- Last update -->
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+        <TextBlock Text="Last update: " Style="{StaticResource Caption}"/>
+        <TextBlock Text="{Binding LastUpdateTime}" Style="{StaticResource Mono}" FontSize="11"/>
+      </StackPanel>
+
+      <!-- ═══ Triggers row ═══════════════════════════════════════════════════ -->
+      <Grid Margin="0,0,0,16">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="16"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- LT -->
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="LT (Left Trigger)" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+            <ProgressBar Value="{Binding TriggerLT}" Maximum="1" Minimum="0"
+                         Height="12" Foreground="{StaticResource AccentGreenBrush}"
+                         Background="{StaticResource BackgroundElevatedBrush}"/>
+            <TextBlock Text="{Binding TriggerLTText}" Style="{StaticResource Mono}"
+                       HorizontalAlignment="Right" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+
+        <!-- RT -->
+        <Border Grid.Column="2" Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="RT (Right Trigger)" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+            <ProgressBar Value="{Binding TriggerRT}" Maximum="1" Minimum="0"
+                         Height="12" Foreground="{StaticResource AccentGreenBrush}"
+                         Background="{StaticResource BackgroundElevatedBrush}"/>
+            <TextBlock Text="{Binding TriggerRTText}" Style="{StaticResource Mono}"
+                       HorizontalAlignment="Right" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ═══ Bumpers + Face buttons ════════════════════════════════════════ -->
+      <Grid Margin="0,0,0,16">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="16"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- LB/RB -->
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Bumpers" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+            <UniformGrid Columns="2" Rows="1">
+              <StackPanel Margin="4">
+                <Border Style="{StaticResource ButtonIndicator}"
+                        Background="{Binding ButtonLB, Converter={StaticResource BoolToGreen}, ElementName=root}"
+                        BorderBrush="{StaticResource BorderBrush}">
+                  <TextBlock Text="LB" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             FontWeight="Bold" FontSize="11"/>
+                </Border>
+                <TextBlock Text="Left Bumper" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="4">
+                <Border Style="{StaticResource ButtonIndicator}"
+                        Background="{Binding ButtonRB, Converter={StaticResource BoolToGreen}, ElementName=root}"
+                        BorderBrush="{StaticResource BorderBrush}">
+                  <TextBlock Text="RB" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             FontWeight="Bold" FontSize="11"/>
+                </Border>
+                <TextBlock Text="Right Bumper" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+              </StackPanel>
+            </UniformGrid>
+          </StackPanel>
+        </Border>
+
+        <!-- A/B/X/Y -->
+        <Border Grid.Column="2" Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Face Buttons" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="52"/>
+                <RowDefinition Height="52"/>
+                <RowDefinition Height="52"/>
+              </Grid.RowDefinitions>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="52"/>
+                <ColumnDefinition Width="52"/>
+                <ColumnDefinition Width="52"/>
+              </Grid.ColumnDefinitions>
+
+              <!-- Y top-center -->
+              <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource ButtonIndicator}"
+                      BorderBrush="#FF8A2BE2">
+                <Border.Background>
+                  <SolidColorBrush Color="{Binding ButtonY, Converter={StaticResource BoolToGreen}, ConverterParameter='#FF8A2BE2|#FF1A1A2E'}"/>
+                </Border.Background>
+                <TextBlock Text="Y" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+              </Border>
+
+              <!-- X left-center -->
+              <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource ButtonIndicator}"
+                      BorderBrush="#FF4169E1">
+                <Border.Background>
+                  <SolidColorBrush Color="{Binding ButtonX, Converter={StaticResource BoolToGreen}, ConverterParameter='#FF4169E1|#FF1A1A2E'}"/>
+                </Border.Background>
+                <TextBlock Text="X" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+              </Border>
+
+              <!-- B right-center -->
+              <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ButtonIndicator}"
+                      BorderBrush="#FFE81123">
+                <Border.Background>
+                  <SolidColorBrush Color="{Binding ButtonB, Converter={StaticResource BoolToGreen}, ConverterParameter='#FFE81123|#FF1A1A2E'}"/>
+                </Border.Background>
+                <TextBlock Text="B" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+              </Border>
+
+              <!-- A bottom-center -->
+              <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource ButtonIndicator}"
+                      BorderBrush="#FF107C10">
+                <Border.Background>
+                  <SolidColorBrush Color="{Binding ButtonA, Converter={StaticResource BoolToGreen}, ConverterParameter='#FF107C10|#FF1A1A2E'}"/>
+                </Border.Background>
+                <TextBlock Text="A" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ═══ Sticks row ═════════════════════════════════════════════════════ -->
+      <Grid Margin="0,0,0,16">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="16"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left stick -->
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Left Stick" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+            <Canvas Width="100" Height="100" HorizontalAlignment="Center"
+                    Background="{StaticResource BackgroundElevatedBrush}">
+              <Ellipse Width="100" Height="100" Stroke="{StaticResource BorderBrush}" StrokeThickness="1"/>
+              <!-- crosshair lines -->
+              <Line X1="50" Y1="0" X2="50" Y2="100" Stroke="{StaticResource BorderBrush}" StrokeThickness="0.5"/>
+              <Line X1="0" Y1="50" X2="100" Y2="50" Stroke="{StaticResource BorderBrush}" StrokeThickness="0.5"/>
+              <!-- Dot: map -1..1 → 0..100 -->
+              <Ellipse Width="12" Height="12" Fill="{StaticResource AccentGreenBrush}"
+                       Canvas.Left="{Binding LeftStickX, Converter={StaticResource StickToPx}}"
+                       Canvas.Top="{Binding LeftStickY, Converter={StaticResource StickToPxInvert}}"/>
+            </Canvas>
+            <TextBlock Text="{Binding LeftStickText}" Style="{StaticResource Mono}"
+                       HorizontalAlignment="Center" Margin="0,8,0,0"/>
+          </StackPanel>
+        </Border>
+
+        <!-- Right stick -->
+        <Border Grid.Column="2" Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Right Stick" Style="{StaticResource H2}" Margin="0,0,0,8"/>
+            <Canvas Width="100" Height="100" HorizontalAlignment="Center"
+                    Background="{StaticResource BackgroundElevatedBrush}">
+              <Ellipse Width="100" Height="100" Stroke="{StaticResource BorderBrush}" StrokeThickness="1"/>
+              <Line X1="50" Y1="0" X2="50" Y2="100" Stroke="{StaticResource BorderBrush}" StrokeThickness="0.5"/>
+              <Line X1="0" Y1="50" X2="100" Y2="50" Stroke="{StaticResource BorderBrush}" StrokeThickness="0.5"/>
+              <Ellipse Width="12" Height="12" Fill="{StaticResource AccentGreenBrush}"
+                       Canvas.Left="{Binding RightStickX, Converter={StaticResource StickToPx}}"
+                       Canvas.Top="{Binding RightStickY, Converter={StaticResource StickToPxInvert}}"/>
+            </Canvas>
+            <TextBlock Text="{Binding RightStickText}" Style="{StaticResource Mono}"
+                       HorizontalAlignment="Center" Margin="0,8,0,0"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ═══ D-Pad + Start/Select ══════════════════════════════════════════ -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="16"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- D-Pad -->
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="D-Pad" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+            <Grid Width="120" HorizontalAlignment="Center">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="40"/>
+                <RowDefinition Height="40"/>
+                <RowDefinition Height="40"/>
+              </Grid.RowDefinitions>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="40"/>
+                <ColumnDefinition Width="40"/>
+                <ColumnDefinition Width="40"/>
+              </Grid.ColumnDefinitions>
+
+              <Border Grid.Row="0" Grid.Column="1" CornerRadius="4"
+                      Background="{Binding DpadUp, Converter={StaticResource BoolToGreenBrush}}"
+                      BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="2">
+                <TextBlock Text="▲" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="White" FontSize="14"/>
+              </Border>
+              <Border Grid.Row="1" Grid.Column="0" CornerRadius="4"
+                      Background="{Binding DpadLeft, Converter={StaticResource BoolToGreenBrush}}"
+                      BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="2">
+                <TextBlock Text="◄" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="White" FontSize="14"/>
+              </Border>
+              <Border Grid.Row="1" Grid.Column="1" CornerRadius="4"
+                      Background="{StaticResource BackgroundElevatedBrush}"
+                      BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="2"/>
+              <Border Grid.Row="1" Grid.Column="2" CornerRadius="4"
+                      Background="{Binding DpadRight, Converter={StaticResource BoolToGreenBrush}}"
+                      BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="2">
+                <TextBlock Text="►" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="White" FontSize="14"/>
+              </Border>
+              <Border Grid.Row="2" Grid.Column="1" CornerRadius="4"
+                      Background="{Binding DpadDown, Converter={StaticResource BoolToGreenBrush}}"
+                      BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="2">
+                <TextBlock Text="▼" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="White" FontSize="14"/>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Start / Select -->
+        <Border Grid.Column="2" Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Menu Buttons" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+            <UniformGrid Columns="2">
+              <StackPanel Margin="8">
+                <Border Style="{StaticResource ButtonIndicator}"
+                        Background="{Binding ButtonSelect, Converter={StaticResource BoolToGreenBrush}}"
+                        BorderBrush="{StaticResource BorderBrush}">
+                  <TextBlock Text="⊟" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             FontSize="18"/>
+                </Border>
+                <TextBlock Text="Select / View" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="8">
+                <Border Style="{StaticResource ButtonIndicator}"
+                        Background="{Binding ButtonStart, Converter={StaticResource BoolToGreenBrush}}"
+                        BorderBrush="{StaticResource BorderBrush}">
+                  <TextBlock Text="⊞" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             FontSize="18"/>
+                </Border>
+                <TextBlock Text="Start / Menu" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+              </StackPanel>
+            </UniformGrid>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

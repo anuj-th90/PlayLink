@@ -1,0 +1,164 @@
+# ═══════════════════════════════════════════════════════
+#  PlayLink — .gitignore
+#  Covers: .NET / C# (PC host) + Android / Kotlin + IDEs
+# ═══════════════════════════════════════════════════════
+
+# ───────────────────────────────────────────────────────
+#  .NET / C#
+# ───────────────────────────────────────────────────────
+**/bin/
+**/obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.swp
+*.DotSettings.user
+
+# NuGet
+*.nupkg
+*.snupkg
+**/packages/
+!**/packages/build/
+nuget.config
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Build output
+publish/
+*.exe
+!pc-host/**/Assets/*.ico   # keep the icon
+
+# Test results
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+*.cobertura.xml
+**/coverage-report/
+
+# Log files produced at runtime
+**/logs/*.log
+
+# ───────────────────────────────────────────────────────
+#  Android / Kotlin / Gradle
+# ───────────────────────────────────────────────────────
+android-controller/.gradle/
+android-controller/local.properties
+android-controller/**/.idea/
+android-controller/**/*.iml
+
+# Android build output
+android-controller/**/build/
+android-controller/**/*.apk
+android-controller/**/*.aab
+android-controller/**/*.ap_
+android-controller/**/*.dex
+
+# Keystore files (never commit signing keys)
+*.jks
+*.keystore
+keystore.properties
+
+# ProGuard
+android-controller/**/proguard/
+
+# Google Services (may contain API keys)
+google-services.json
+GoogleService-Info.plist
+
+# ───────────────────────────────────────────────────────
+#  IDEs
+# ───────────────────────────────────────────────────────
+
+# Visual Studio / VS Code
+.vs/
+.vscode/settings.json
+.vscode/launch.json
+.vscode/tasks.json
+*.VC.db
+*.VC.opendb
+*.aps
+
+# JetBrains (Rider / IntelliJ / Android Studio)
+.idea/
+*.iws
+out/
+.idea_modules/
+
+# ───────────────────────────────────────────────────────
+#  OS
+# ───────────────────────────────────────────────────────
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+
+# ───────────────────────────────────────────────────────
+#  Misc
+# ───────────────────────────────────────────────────────
+
+# Env / secrets
+.env
+.env.*
+*.secret
+secrets.json
+appsettings.Development.json
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+
+
+
+# Build outputs
+**/build/
+**/out/
+
+# IDE
+.vscode/
+
+# Android / Gradle
+.gradle/
+local.properties
+*.iml
+
+# Visual Studio
+*.user
+*.suo
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+secrets.json
