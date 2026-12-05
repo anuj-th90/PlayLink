@@ -40,12 +40,25 @@ public sealed partial class ControllerTestViewModel : ViewModelBase
     [ObservableProperty] private long _inputSequence;
     [ObservableProperty] private string _lastUpdateTime = "—";
 
-    public ControllerTestViewModel(HostService host)
+    // ─── Latency / stats ──────────────────────────────────────────────────────
+    [ObservableProperty] private string _latencyText = "—";
+    [ObservableProperty] private string _avgLatencyText = "—";
+    [ObservableProperty] private string _inputRateText = "—";
+    [ObservableProperty] private long _totalMessages;
+    [ObservableProperty] private long _droppedMessages;
+
+    private DateTime _lastRateCheck = DateTime.UtcNow;
+    private long _lastMessageCount;
+
+    private readonly ControllerInputService _inputService;
+
+    public ControllerTestViewModel(HostService host, ControllerInputService inputService)
     {
-        host.StateUpdated += (_, state) => OnUi(() => ApplyState(state));
+        _inputService = inputService;
+        host.StateUpdated += (_, state) => OnUi(() => ApplyState(state, inputService));
     }
 
-    private void ApplyState(ControllerState s)
+    private void ApplyState(ControllerState s, ControllerInputService svc)
     {
         ButtonA = s.Buttons.A;
         ButtonB = s.Buttons.B;
@@ -74,5 +87,23 @@ public sealed partial class ControllerTestViewModel : ViewModelBase
         DpadRight = s.DPad.Right;
 
         LastUpdateTime = DateTime.Now.ToString("HH:mm:ss.fff");
+
+        // ─── Latency & rate ───────────────────────────────────────────────
+        LatencyText    = svc.LatencyMs > 0 ? $"{svc.LatencyMs:F0} ms" : "—";
+        AvgLatencyText = svc.AverageLatencyMs > 0 ? $"{svc.AverageLatencyMs:F1} ms" : "—";
+        TotalMessages  = svc.TotalMessages;
+        DroppedMessages = svc.DroppedMessages;
+
+        // Rolling Hz estimate over ~1 s windows
+        var now     = DateTime.UtcNow;
+        var elapsed = (now - _lastRateCheck).TotalSeconds;
+        if (elapsed >= 1.0)
+        {
+            var msgs  = svc.TotalMessages - _lastMessageCount;
+            var hz    = msgs / elapsed;
+            InputRateText    = $"{hz:F1} Hz";
+            _lastRateCheck   = now;
+            _lastMessageCount = svc.TotalMessages;
+        }
     }
 }

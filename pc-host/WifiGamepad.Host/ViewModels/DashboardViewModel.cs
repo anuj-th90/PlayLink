@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Windows.Media.Imaging;
+using WifiGamepad.Core.Interfaces;
 using WifiGamepad.Core.Models;
 using WifiGamepad.Host.Services;
 
@@ -9,6 +10,7 @@ namespace WifiGamepad.Host.ViewModels;
 public sealed partial class DashboardViewModel : ViewModelBase
 {
     private readonly HostService _host;
+    private readonly IVirtualGamepad _gamepad;
 
     // ─── Server state ─────────────────────────────────────────────────────────
     [ObservableProperty] private bool _isRunning;
@@ -35,9 +37,10 @@ public sealed partial class DashboardViewModel : ViewModelBase
     // ─── Status bar ───────────────────────────────────────────────────────────
     [ObservableProperty] private string _statusMessage = "Ready. Click Start Server to begin.";
 
-    public DashboardViewModel(HostService host)
+    public DashboardViewModel(HostService host, IVirtualGamepad gamepad)
     {
         _host = host;
+        _gamepad = gamepad;
 
         _host.ServerStarted += (_, _) => OnUi(OnServerStarted);
         _host.ServerStopped += (_, _) => OnUi(OnServerStopped);
@@ -82,7 +85,8 @@ public sealed partial class DashboardViewModel : ViewModelBase
         ServerStatusText = "Running";
         ServerStatusColor = "#FF00D084";
         PairingPin = _host.GetPairingPin();
-        GamepadAdapterName = ""; // set after gamepad init
+        GamepadAdapterName = _gamepad.AdapterName;
+        IsGamepadConnected = _gamepad.IsConnected;
         StatusMessage = $"Server running on {LocalIp}:{Port}";
 
         try

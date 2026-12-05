@@ -20,12 +20,20 @@ public sealed class HostService : IAsyncDisposable
     private readonly ControllerInputService _inputService;
 
     private CancellationTokenSource? _cts;
+    private Task? _watchdogTask;
+
+    /// <summary>Idle threshold before the connection is considered stale and dropped.</summary>
+    public static readonly TimeSpan InputTimeout = TimeSpan.FromSeconds(5);
 
     // ─── Observable state ─────────────────────────────────────────────────────
     public string LocalIpAddress { get; private set; } = string.Empty;
     public bool IsRunning { get; private set; }
-    public ConnectedDevice? ConnectedDevice { get; private set; }
+    public ConnectedDevice? ConnectedDevice { get; internal set; }
     public ControllerState CurrentState => _inputService.CurrentState;
+    public double LatencyMs => _inputService.LatencyMs;
+    public double AverageLatencyMs => _inputService.AverageLatencyMs;
+    public long TotalInputMessages => _inputService.TotalMessages;
+    public long DroppedInputMessages => _inputService.DroppedMessages;
 
     // Events raised on background threads → subscribers must marshal to UI thread
     public event EventHandler? ServerStarted;
@@ -83,6 +91,7 @@ public sealed class HostService : IAsyncDisposable
         _pairing.RegeneratePin();
 
         IsRunning = true;
+        _watchdogTask = RunInputWatchdogAsync(_cts.Token);
         Log.Information("Host service started on {IP}:{Port}", LocalIpAddress, WebSocketPort);
         ServerStarted?.Invoke(this, EventArgs.Empty);
     }
@@ -98,13 +107,17 @@ public sealed class HostService : IAsyncDisposable
             await _wsServer.SendAsync(msg, ct);
         }
 
+        _cts?.Cancel();
+        if (_watchdogTask is not null)
+            await _watchdogTask.ConfigureAwait(false);
+        _watchdogTask = null;
+
         await _udpBeacon.StopAsync(ct);
         await _wsServer.StopAsync(ct);
         await _gamepad.DisconnectAsync(ct);
 
         ConnectedDevice = null;
         IsRunning = false;
-        _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
 
@@ -114,12 +127,27 @@ public sealed class HostService : IAsyncDisposable
 
     public async Task DisconnectClientAsync()
     {
-        if (ConnectedDevice is null) return;
-        var msg = ProtocolSerializer.Serialize(new DisconnectMessage { Reason = "host_disconnect" });
-        await _wsServer.SendAsync(msg);
-        await _wsServer.DisconnectClientAsync("Host disconnected");
-        _gamepad.ResetAll();
+        var device = ConnectedDevice;
+        if (device is null) return;
+
+        const string reason = "Connection timed out due to inactivity.";
+
+        // Clear state first to prevent duplicate event notifications
         ConnectedDevice = null;
+
+        _gamepad.ResetAll();
+        _inputService.Reset();
+
+        var msg = ProtocolSerializer.Serialize(
+            new DisconnectMessage { Reason = "host_disconnect" });
+
+        await _wsServer.SendAsync(msg);
+        await _wsServer.DisconnectClientAsync(reason);
+
+        DeviceDisconnected?.Invoke(this, reason);
+
+        Log.Information("Device {Device} disconnected: {Reason}",
+            device.DisplayName, reason);
     }
 
     // ─── WebSocket event handlers ─────────────────────────────────────────────
@@ -131,12 +159,25 @@ public sealed class HostService : IAsyncDisposable
         _pairing.SetPendingClient(e.RemoteAddress);
     }
 
-    private void OnClientDisconnected(object? sender, ClientDisconnectedEventArgs e)
+    private void OnClientDisconnected(
+        object? sender,
+        ClientDisconnectedEventArgs e)
     {
-        Log.Information("Client disconnected from {IP}: {Reason}", e.RemoteAddress, e.Reason);
-        _gamepad.ResetAll(); // CRITICAL: never leave buttons pressed
+        Log.Information(
+            "Client disconnected from {IP}: {Reason}",
+            e.RemoteAddress,
+            e.Reason);
+
+        // If already cleared by DisconnectClientAsync(),
+        // the disconnect event has already been handled.
+        if (ConnectedDevice is null)
+            return;
+
+        _gamepad.ResetAll();
         _inputService.Reset();
+
         ConnectedDevice = null;
+
         DeviceDisconnected?.Invoke(this, e.Reason);
     }
 
@@ -214,6 +255,47 @@ public sealed class HostService : IAsyncDisposable
 
     public string GetQrCodeData() =>
         $"wfgp://{LocalIpAddress}:{WebSocketPort}?pin={_pairing.CurrentPin}";
+
+    // ─── Input timeout watchdog ───────────────────────────────────────────────
+
+    /// <summary>
+    /// Polls every second while the server is running. If a paired device has not
+    /// sent any input for longer than <see cref="InputTimeout"/>, the connection is
+    /// considered stale and the client is forcibly disconnected.
+    /// </summary>
+    private async Task RunInputWatchdogAsync(CancellationToken ct)
+    {
+        Log.Debug("Input watchdog started");
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+
+                var device = ConnectedDevice;
+                if (device is null) continue;
+
+                var idle = DateTime.UtcNow - device.LastInputAt;
+                if (idle >= InputTimeout)
+                {
+                    Log.Warning(
+                        "Input timeout: {Device} silent for {Elapsed:F1}s — disconnecting",
+                        device.DisplayName, idle.TotalSeconds);
+
+                    StatusMessage?.Invoke($"⚠ Connection timed out ({device.DeviceName} silent for {idle.TotalSeconds:F0}s)");
+                    await DisconnectClientAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown
+        }
+        finally
+        {
+            Log.Debug("Input watchdog stopped");
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

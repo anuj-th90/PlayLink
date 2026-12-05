@@ -139,8 +139,12 @@ dotnet test WifiGamepad.Tests
 
 Expected output:
 ```
-Passed! - Failed: 0, Passed: 15, Skipped: 0
+Passed! - Failed: 0, Passed: 25, Skipped: 0
 ```
+
+> The test suite includes real-time watchdog tests that sleep for ~1.5 s each — total run time is approximately 20–25 seconds.
+
+See [`docs/performance.md`](performance.md) for latency benchmarking instructions.
 
 ---
 
