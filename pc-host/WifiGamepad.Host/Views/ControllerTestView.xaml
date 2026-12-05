@@ -5,10 +5,20 @@
              Background="{StaticResource BackgroundDarkBrush}">
 
   <UserControl.Resources>
-    <conv:BoolToColorConverter 
+    <conv:BoolToColorConverter
       x:Key="BoolToGreen"
       TrueColor="#FF00D084"
       FalseColor="#FF666666"/>
+
+    <!-- Brush version: bool → SolidColorBrush (green / dim) -->
+    <conv:BoolToBrushConverter
+      x:Key="BoolToGreenBrush"
+      TrueColor="#FF00D084"
+      FalseColor="#FF1E2D4A"/>
+
+    <!-- Stick axis -1..+1  →  canvas pixel 0..88 (100px canvas - 12px dot) -->
+    <conv:StickToPixelConverter  x:Key="StickToPx"/>
+    <conv:StickToPixelConverter  x:Key="StickToPxInvert" Invert="True"/>
 
     <!-- Button indicator style -->
     <Style x:Key="ButtonIndicator" TargetType="Border">
@@ -93,7 +103,7 @@
             <UniformGrid Columns="2" Rows="1">
               <StackPanel Margin="4">
                 <Border Style="{StaticResource ButtonIndicator}"
-                        Background="{Binding ButtonLB, Converter={StaticResource BoolToGreen}, ElementName=root}"
+                        Background="{Binding ButtonLB, Converter={StaticResource BoolToGreenBrush}}"
                         BorderBrush="{StaticResource BorderBrush}">
                   <TextBlock Text="LB" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
                              FontWeight="Bold" FontSize="11"/>
@@ -102,7 +112,7 @@
               </StackPanel>
               <StackPanel Margin="4">
                 <Border Style="{StaticResource ButtonIndicator}"
-                        Background="{Binding ButtonRB, Converter={StaticResource BoolToGreen}, ElementName=root}"
+                        Background="{Binding ButtonRB, Converter={StaticResource BoolToGreenBrush}}"
                         BorderBrush="{StaticResource BorderBrush}">
                   <TextBlock Text="RB" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
                              FontWeight="Bold" FontSize="11"/>

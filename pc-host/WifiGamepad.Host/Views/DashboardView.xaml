@@ -5,9 +5,10 @@
              Background="{StaticResource BackgroundDarkBrush}">
 
   <UserControl.Resources>
-    <conv:BoolToColorConverter x:Key="BoolToGreen" TrueColor="#FF00D084" FalseColor="#FF666666"/>
-    <conv:BoolToVisibilityConverter x:Key="BoolToVis"/>
-    <BooleanToVisibilityConverter x:Key="NativeBoolVis"/>
+    <conv:BoolToColorConverter         x:Key="BoolToGreen" TrueColor="#FF00D084" FalseColor="#FF666666"/>
+    <conv:BoolToVisibilityConverter    x:Key="BoolToVis"/>
+    <conv:NullToVisibilityConverter    x:Key="NullToVis"/>
+    <BooleanToVisibilityConverter      x:Key="NativeBoolVis"/>
   </UserControl.Resources>
 
   <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -100,7 +101,7 @@
             <TextBlock Text="Scan to Connect" Style="{StaticResource H2}"
                        HorizontalAlignment="Center" Margin="0,0,0,12"/>
             <Border Background="White" CornerRadius="4" Padding="4"
-                    Visibility="{Binding QrCodeImage, Converter={StaticResource BoolToVis}}">
+                    Visibility="{Binding QrCodeImage, Converter={StaticResource NullToVis}}">
               <Image Source="{Binding QrCodeImage}" Width="160" Height="160"/>
             </Border>
             <TextBlock Text="Start server to generate QR"
