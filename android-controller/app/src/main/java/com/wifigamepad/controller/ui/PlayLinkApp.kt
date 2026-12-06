@@ -1,56 +1,73 @@
 package com.wifigamepad.controller.ui
 
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import com.wifigamepad.controller.ui.connection.ConnectionScreen
 import com.wifigamepad.controller.ui.controller.ControllerScreen
-import com.wifigamepad.controller.ui.settings.SettingsScreen
+import com.wifigamepad.controller.ui.controller.LayoutCustomizerScreen
 
 object Routes {
-    const val CONNECTION = "connection"
-    const val CONTROLLER = "controller"
-    const val SETTINGS   = "settings"
+    const val HOME        = "home"
+    const val CONTROLLER  = "controller"
+    const val CUSTOMIZER  = "customizer"
 }
 
 @Composable
-fun PlayLinkApp(
-    navController: NavHostController,
-    deepLinkIntent: Intent?
-) {
+fun PlayLinkApp(navController: NavHostController, deepLinkIntent: Intent?) {
     val deepLinkUri: Uri? = deepLinkIntent
         ?.takeIf { it.action == Intent.ACTION_VIEW }
-        ?.data
-        ?.takeIf { it.scheme == "wfgp" }
+        ?.data?.takeIf { it.scheme == "wfgp" }
 
-    NavHost(navController = navController, startDestination = Routes.CONNECTION) {
+    NavHost(navController = navController, startDestination = Routes.HOME) {
 
-        composable(Routes.CONNECTION) {
-            ConnectionScreen(
+        // Home: portrait, bottom-nav tabs (Connect | Settings)
+        composable(Routes.HOME) {
+            LockOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            HomeScreen(
                 deepLinkUri = deepLinkUri,
+                navController = navController,
                 onConnected = {
                     navController.navigate(Routes.CONTROLLER) {
-                        popUpTo(Routes.CONNECTION) { inclusive = true }
+                        popUpTo(Routes.HOME) { inclusive = false }
                     }
                 }
             )
         }
 
+        // Controller: landscape
         composable(Routes.CONTROLLER) {
+            LockOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
             ControllerScreen(
                 onDisconnected = {
-                    navController.navigate(Routes.CONNECTION) {
-                        popUpTo(Routes.CONTROLLER) { inclusive = true }
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.HOME) { inclusive = true }
                     }
-                }
+                },
+                onNavigateSettings  = { navController.navigate(Routes.HOME) },
+                onNavigateCustomizer = { navController.navigate(Routes.CUSTOMIZER) }
             )
         }
 
-        composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+        // Customizer: landscape (accessible from both controller menu AND settings tab)
+        composable(Routes.CUSTOMIZER) {
+            LockOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+            LayoutCustomizerScreen(onBack = { navController.popBackStack() })
         }
+    }
+}
+
+@Composable
+private fun LockOrientation(orientation: Int) {
+    val activity = LocalContext.current as? Activity ?: return
+    SideEffect {
+        if (activity.requestedOrientation != orientation)
+            activity.requestedOrientation = orientation
     }
 }

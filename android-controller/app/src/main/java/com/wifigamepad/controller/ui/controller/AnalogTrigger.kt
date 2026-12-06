@@ -34,6 +34,7 @@ fun AnalogTrigger(
     modifier: Modifier = Modifier,
     width: Dp = 52.dp,
     height: Dp = 84.dp,
+    scale: Float = 1f,
     onValueChange: (Float) -> Unit,
     onRelease: () -> Unit = { onValueChange(0f) },
     tintColor: Color = GreenAccent
@@ -51,7 +52,7 @@ fun AnalogTrigger(
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
         Canvas(
             modifier = Modifier
-                .size(width, height)
+                .size(width * scale, height * scale)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {

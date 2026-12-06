@@ -2,6 +2,7 @@ package com.wifigamepad.controller.ui.controller
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.wifigamepad.controller.data.ControllerLayout
 import com.wifigamepad.controller.data.PreferencesRepository
 import com.wifigamepad.controller.domain.model.*
 import com.wifigamepad.controller.network.GamepadWebSocketClient
@@ -18,26 +19,23 @@ class ControllerViewModel @Inject constructor(
 ) : ViewModel() {
 
     // ─── Settings ─────────────────────────────────────────────────────────────
-    private val _deadZone = MutableStateFlow(0.08f)
+    private val _deadZone    = MutableStateFlow(0.08f)
     private val _sensitivity = MutableStateFlow(1.0f)
 
-    // ─── Mutable input state (updated from touch events) ──────────────────────
+    // ─── Layout ───────────────────────────────────────────────────────────────
+    val layout: StateFlow<ControllerLayout> = prefs.controllerLayout
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ControllerLayout())
+
+    // ─── Mutable input state ───────────────────────────────────────────────────
     private val _input = MutableStateFlow(ControllerInput())
     val input: StateFlow<ControllerInput> = _input.asStateFlow()
 
     val connectionState = wsClient.connectionState
 
     init {
-        viewModelScope.launch {
-            prefs.deadZone.collect { _deadZone.value = it }
-        }
-        viewModelScope.launch {
-            prefs.sensitivity.collect { _sensitivity.value = it }
-        }
-        // Send every state change to the PC (WebSocket client throttles internally)
-        viewModelScope.launch {
-            _input.collect { wsClient.sendInput(it) }
-        }
+        viewModelScope.launch { prefs.deadZone.collect { _deadZone.value = it } }
+        viewModelScope.launch { prefs.sensitivity.collect { _sensitivity.value = it } }
+        viewModelScope.launch { _input.collect { wsClient.sendInput(it) } }
     }
 
     // ─── Button events ────────────────────────────────────────────────────────
@@ -67,13 +65,8 @@ class ControllerViewModel @Inject constructor(
 
     // ─── Trigger events ───────────────────────────────────────────────────────
 
-    fun onLeftTrigger(value: Float) {
-        _input.update { it.copy(triggers = it.triggers.copy(lt = value.coerceIn(0f, 1f))) }
-    }
-
-    fun onRightTrigger(value: Float) {
-        _input.update { it.copy(triggers = it.triggers.copy(rt = value.coerceIn(0f, 1f))) }
-    }
+    fun onLeftTrigger(value: Float)  { _input.update { it.copy(triggers = it.triggers.copy(lt = value.coerceIn(0f, 1f))) } }
+    fun onRightTrigger(value: Float) { _input.update { it.copy(triggers = it.triggers.copy(rt = value.coerceIn(0f, 1f))) } }
 
     // ─── Joystick events ──────────────────────────────────────────────────────
 
@@ -87,33 +80,23 @@ class ControllerViewModel @Inject constructor(
         _input.update { it.copy(rightStick = StickState(x, y)) }
     }
 
-    fun onLeftStickReleased() {
-        _input.update { it.copy(leftStick = StickState()) }
-    }
-
-    fun onRightStickReleased() {
-        _input.update { it.copy(rightStick = StickState()) }
-    }
+    fun onLeftStickReleased()  { _input.update { it.copy(leftStick  = StickState()) } }
+    fun onRightStickReleased() { _input.update { it.copy(rightStick = StickState()) } }
 
     // ─── Dead zone + sensitivity ──────────────────────────────────────────────
 
     private fun applyDeadZoneAndSensitivity(rawX: Float, rawY: Float): Pair<Float, Float> {
-        val deadZone = _deadZone.value
+        val deadZone    = _deadZone.value
         val sensitivity = _sensitivity.value
-        val magnitude = hypot(rawX, rawY)
-
+        val magnitude   = hypot(rawX, rawY)
         if (magnitude < deadZone) return 0f to 0f
-
-        // Rescale magnitude from [deadZone, 1] to [0, 1]
         val scale = ((magnitude - deadZone) / (1f - deadZone)).coerceIn(0f, 1f) * sensitivity
         val nx = (rawX / magnitude) * scale
         val ny = (rawY / magnitude) * scale
         return nx.coerceIn(-1f, 1f) to ny.coerceIn(-1f, 1f)
     }
 
-    fun disconnect() {
-        wsClient.disconnect()
-    }
+    fun disconnect() { wsClient.disconnect() }
 }
 
 enum class GamepadButton {

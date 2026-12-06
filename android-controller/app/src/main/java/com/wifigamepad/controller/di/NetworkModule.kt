@@ -6,8 +6,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -21,21 +19,14 @@ object NetworkModule {
 
     /**
      * Application-scoped coroutine scope — lives as long as the process.
-     * Injected into GamepadWebSocketClient so the heartbeat and send loops
-     * survive ViewModel recreation / navigation stack changes.
+     * Injected into [GamepadWebSocketClient] for the heartbeat loop.
+     *
+     * Note: OkHttpClient is NOT provided here anymore. The WebSocket client
+     * creates a fresh OkHttpClient per connection so there is no stale
+     * connection-pool state between reconnect attempts.
      */
     @Provides
     @Singleton
     @ApplicationScope
-    fun provideApplicationScope(): CoroutineScope =
-        CoroutineScope(SupervisorJob())
-
-    @Provides
-    @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)      // No timeout for WebSocket keep-alive
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .pingInterval(0, TimeUnit.SECONDS)     // We manage heartbeat ourselves
-        .build()
+    fun provideApplicationScope(): CoroutineScope = CoroutineScope(SupervisorJob())
 }

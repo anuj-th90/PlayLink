@@ -319,6 +319,7 @@ fun BumperButton(
     modifier: Modifier = Modifier,
     width: Dp = 80.dp,
     height: Dp = 34.dp,
+    scale: Float = 1f,
     onPress: () -> Unit,
     onRelease: () -> Unit
 ) {
@@ -331,7 +332,7 @@ fun BumperButton(
 
     Canvas(
         modifier = modifier
-            .size(width, height)
+            .size(width * scale, height * scale)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {

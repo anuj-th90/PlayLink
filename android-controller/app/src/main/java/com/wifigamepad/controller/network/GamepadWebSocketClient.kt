@@ -10,155 +10,186 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.*
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class GamepadWebSocketClient @Inject constructor(
-    private val okHttpClient: OkHttpClient,
-    @ApplicationScope private val appScope: CoroutineScope   // survives all ViewModel lifecycles
-) : WebSocketListener() {
-
+    @ApplicationScope private val appScope: CoroutineScope
+) {
     companion object {
         private const val TAG = "WsClient"
         private const val HEARTBEAT_INTERVAL_MS = 3_000L
-        private const val INPUT_THROTTLE_MS = 16L        // ~60 Hz max send rate
-        private const val INPUT_KEEPALIVE_MS = 100L      // send at least every 100ms even if unchanged
+        private const val INPUT_THROTTLE_MS     = 16L    // ~60 Hz
+        private const val INPUT_KEEPALIVE_MS    = 100L
     }
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    // Every connection attempt gets its own OkHttpClient so there is no
+    // stale connection-pool state carried over from the previous session.
+    private var httpClient: OkHttpClient? = null
     private var webSocket: WebSocket? = null
-    private var sequence = 0L
-    private var pendingHost: DiscoveredHost? = null
-    private var pendingPin: String = ""
-    private var deviceName: String = "Android"
 
-    private var heartbeatJob: Job? = null
-
-    // Last sent input state for change detection
-    private var lastInput: ControllerInput? = null
+    private var sequence     = 0L
+    private var pendingHost  : DiscoveredHost? = null
+    private var pendingPin   = ""
+    private var deviceName   = "Android"
+    private var heartbeatJob : Job? = null
+    private var lastInput    : ControllerInput? = null
     private var lastInputSentMs = 0L
 
     // ─── Public API ───────────────────────────────────────────────────────────
 
     fun connect(host: DiscoveredHost, pin: String, name: String) {
+        // Tear down any previous session completely before starting a new one.
+        // This ensures the OkHttp dispatcher has no lingering state.
+        tearDown(notifyState = false)
+
         pendingHost = host
-        pendingPin = pin
-        deviceName = name
+        pendingPin  = pin
+        deviceName  = name
+        sequence    = 0L
+        lastInput   = null
+
         doConnect(host)
     }
 
     fun disconnect(reason: String = "user_disconnect") {
-        heartbeatJob?.cancel()
-        val ws = webSocket
-        if (ws != null) {
-            val msg = ProtocolJson.encodeToString(
-                DisconnectMessage.serializer(),
-                DisconnectMessage(type = "disconnect", reason = reason)
-            )
-            ws.send(msg)
-            ws.close(1000, reason)
-            webSocket = null
-        }
+        tearDown(notifyState = true, reason = reason)
         _connectionState.value = ConnectionState.Disconnected
     }
 
-    /**
-     * Sends the current controller input state.
-     * Throttles to ~60 Hz; always sends after INPUT_KEEPALIVE_MS even if state unchanged.
-     */
     fun sendInput(input: ControllerInput) {
         val ws = webSocket ?: return
         if (_connectionState.value !is ConnectionState.Connected) return
 
-        val now = System.currentTimeMillis()
+        val now     = System.currentTimeMillis()
         val elapsed = now - lastInputSentMs
-
-        // Skip only when: state unchanged AND within the keepalive window
         if (input == lastInput && elapsed < INPUT_KEEPALIVE_MS) return
-        // Also skip when: state changed but we're within the throttle window
-        if (input != lastInput && elapsed < INPUT_THROTTLE_MS) return
+        if (input != lastInput && elapsed < INPUT_THROTTLE_MS)  return
 
-        lastInput = input
-        lastInputSentMs = now
-
-        val msg = input.toInputMessage(++sequence)
-        val json = ProtocolJson.encodeToString(InputMessage.serializer(), msg)
+        lastInput        = input
+        lastInputSentMs  = now
+        val json = ProtocolJson.encodeToString(InputMessage.serializer(), input.toInputMessage(++sequence))
         ws.send(json)
     }
 
-    // ─── WebSocketListener ────────────────────────────────────────────────────
+    // ─── Internal ─────────────────────────────────────────────────────────────
 
-    override fun onOpen(webSocket: WebSocket, response: Response) {
-        Log.i(TAG, "WebSocket opened")
-        this.webSocket = webSocket
-        val host = pendingHost ?: return
+    /**
+     * Fully tears down the current WebSocket + OkHttpClient so the next
+     * [connect] call starts with a clean slate. OkHttp's connection pool and
+     * dispatcher are both shut down, which prevents the "can't reconnect
+     * without restarting the server" bug caused by stale pool entries.
+     */
+    private fun tearDown(notifyState: Boolean, reason: String = "user_disconnect") {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
 
-        _connectionState.value = ConnectionState.PairingPending(host)
+        val ws = webSocket
+        webSocket = null
+        try {
+            ws?.send(
+                ProtocolJson.encodeToString(
+                    DisconnectMessage.serializer(),
+                    DisconnectMessage(type = "disconnect", reason = reason)
+                )
+            )
+            ws?.close(1000, reason)
+        } catch (_: Exception) { /* ignore if already closed */ }
 
-        // Send pairing request
-        val pairMsg = PairMessage(pin = pendingPin, deviceName = deviceName)
-        webSocket.send(ProtocolJson.encodeToString(PairMessage.serializer(), pairMsg))
-    }
+        // Shut down the per-session client so its connection pool is evicted.
+        try {
+            httpClient?.dispatcher?.cancelAll()
+            httpClient?.connectionPool?.evictAll()
+            httpClient?.dispatcher?.executorService?.shutdown()
+        } catch (_: Exception) {}
+        httpClient = null
 
-    override fun onMessage(webSocket: WebSocket, text: String) {
-        Log.d(TAG, "Received: $text")
-        when (peekType(text)) {
-            "pair_result" -> handlePairResult(text)
-            "pong" -> { /* heartbeat acknowledged */ }
-            "disconnect" -> {
-                Log.i(TAG, "Server requested disconnect")
-                handleServerDisconnect()
-            }
+        if (notifyState) {
+            _connectionState.value = ConnectionState.Disconnected
         }
     }
-
-    override fun onFailure(
-        webSocket: WebSocket,
-        t: Throwable,
-        response: Response?
-    ) {
-        val error = buildString {
-            append("Connection failed: ")
-            append(t::class.simpleName ?: "UnknownException")
-            append(": ")
-            append(t.message ?: "No error message")
-
-            if (response != null) {
-                append(" | HTTP Status: ")
-                append(response.code)
-                append(" | HTTP Message: ")
-                append(response.message)
-            }
-        }
-
-        Log.e(TAG, error, t)
-
-        heartbeatJob?.cancel()
-        this.webSocket = null
-
-        _connectionState.value = ConnectionState.Error(error)
-    }
-
-    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-        Log.i(TAG, "WebSocket closed: $reason")
-        heartbeatJob?.cancel()
-        this.webSocket = null
-        _connectionState.value = ConnectionState.Disconnected
-    }
-
-    // ─── Private helpers ──────────────────────────────────────────────────────
 
     private fun doConnect(host: DiscoveredHost) {
         _connectionState.value = ConnectionState.Connecting(host)
-        val url = "ws://${host.ip}:${host.port}/ws"
-        Log.i(TAG, "Connecting to $url")
 
+        // Fresh client for every connection — no pool carry-over
+        val client = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0,  TimeUnit.SECONDS)   // keep-alive: no read timeout
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .pingInterval(0, TimeUnit.SECONDS)   // we drive heartbeat manually
+            .retryOnConnectionFailure(false)      // don't silently retry; surface errors
+            .build()
+        httpClient = client
+
+        val url     = "ws://${host.ip}:${host.port}/ws"
+        Log.i(TAG, "Connecting to $url")
         val request = Request.Builder().url(url).build()
-        okHttpClient.newWebSocket(request, this)
+        client.newWebSocket(request, Listener())
     }
+
+    // ─── WebSocket listener (inner class — one per connection) ────────────────
+    //
+    // Using an inner class (rather than `this`) means old listener callbacks
+    // from a previous connection that arrive late are ignored — the new
+    // connection has its own Listener instance.
+
+    private inner class Listener : WebSocketListener() {
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            Log.i(TAG, "WebSocket opened")
+            this@GamepadWebSocketClient.webSocket = webSocket
+            val host = pendingHost ?: return
+            _connectionState.value = ConnectionState.PairingPending(host)
+            webSocket.send(
+                ProtocolJson.encodeToString(
+                    PairMessage.serializer(),
+                    PairMessage(pin = pendingPin, deviceName = deviceName)
+                )
+            )
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            Log.d(TAG, "Received: $text")
+            when (peekType(text)) {
+                "pair_result" -> handlePairResult(text)
+                "pong"        -> { /* heartbeat ack */ }
+                "disconnect"  -> handleServerDisconnect()
+            }
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            val msg = buildString {
+                append("Connection failed: ")
+                append(t::class.simpleName ?: "UnknownException")
+                append(": ")
+                append(t.message ?: "No message")
+                if (response != null) append(" | HTTP ${response.code}: ${response.message}")
+            }
+            Log.e(TAG, msg, t)
+            heartbeatJob?.cancel()
+            this@GamepadWebSocketClient.webSocket = null
+            _connectionState.value = ConnectionState.Error(msg)
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            Log.i(TAG, "WebSocket closed: $reason")
+            heartbeatJob?.cancel()
+            this@GamepadWebSocketClient.webSocket = null
+            // Only emit Disconnected if we didn't already set a new state
+            // (e.g. a new connect() call may have already set Connecting)
+            if (_connectionState.value !is ConnectionState.Connecting) {
+                _connectionState.value = ConnectionState.Disconnected
+            }
+        }
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────────────
 
     private fun handlePairResult(json: String) {
         val result = runCatching {
@@ -185,13 +216,16 @@ class GamepadWebSocketClient @Inject constructor(
 
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
-        // Uses appScope — outlives any ViewModel, stays alive for the whole session
         heartbeatJob = appScope.launch {
             while (isActive) {
                 delay(HEARTBEAT_INTERVAL_MS)
                 val ws = webSocket ?: break
-                val ping = PingMessage(timestamp = System.currentTimeMillis())
-                ws.send(ProtocolJson.encodeToString(PingMessage.serializer(), ping))
+                ws.send(
+                    ProtocolJson.encodeToString(
+                        PingMessage.serializer(),
+                        PingMessage(timestamp = System.currentTimeMillis())
+                    )
+                )
             }
         }
     }

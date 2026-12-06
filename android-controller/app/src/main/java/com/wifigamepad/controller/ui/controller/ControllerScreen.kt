@@ -2,8 +2,10 @@ package com.wifigamepad.controller.ui.controller
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SignalWifiOff
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.wifigamepad.controller.domain.model.ConnectionState
 import com.wifigamepad.controller.ui.theme.*
@@ -20,168 +23,188 @@ import com.wifigamepad.controller.ui.theme.*
 @Composable
 fun ControllerScreen(
     onDisconnected: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onNavigateCustomizer: () -> Unit,
     viewModel: ControllerViewModel = hiltViewModel()
 ) {
-    val input by viewModel.input.collectAsState()
+    val input     by viewModel.input.collectAsState()
     val connState by viewModel.connectionState.collectAsState()
+    val layout    by viewModel.layout.collectAsState()
 
-    // Navigate back when disconnected
+    var showMenu              by remember { mutableStateOf(false) }
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
+
     LaunchedEffect(connState) {
-        if (connState is ConnectionState.Disconnected || connState is ConnectionState.Error) {
+        if (connState is ConnectionState.Disconnected || connState is ConnectionState.Error)
             onDisconnected()
-        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(BackgroundPanel, BackgroundDeep),
-                    radius = 1200f
-                )
-            )
+            .background(Brush.radialGradient(listOf(BackgroundPanel, BackgroundDeep), radius = 1200f))
     ) {
-        // ─── Disconnected overlay ─────────────────────────────────────────
         if (connState !is ConnectionState.Connected) {
-            DisconnectedOverlay(onDisconnected = onDisconnected)
-            return@Box
+            DisconnectedOverlay(onDisconnected); return@Box
         }
 
-        // ─── Main controller layout ───────────────────────────────────────
-        // Top row: LT | LB | [connection dot] | RB | RT
-        // Middle row: [Left stick + DPad] | [center buttons] | [face buttons + Right stick]
+        // ── Top bar: individual LT / LB / menu / RB / RT ─────────────────
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            // LT — independent
+            AnalogTrigger(
+                label = "LT", value = input.triggers.lt,
+                modifier = Modifier.offset(layout.lt.offsetX.dp, layout.lt.offsetY.dp),
+                scale = layout.lt.scaleX,
+                onValueChange = viewModel::onLeftTrigger,
+                onRelease = { viewModel.onLeftTrigger(0f) }
+            )
+            // LB — independent
+            BumperButton(
+                label = "LB", pressed = input.buttons.lb,
+                modifier = Modifier.offset(layout.lb.offsetX.dp, layout.lb.offsetY.dp),
+                scale = layout.lb.scaleX,
+                onPress   = { viewModel.onButtonChanged(GamepadButton.LB, true) },
+                onRelease = { viewModel.onButtonChanged(GamepadButton.LB, false) }
+            )
 
-        Column(modifier = Modifier.fillMaxSize()) {
-
-            // ── Top bar: triggers and bumpers ─────────────────────────────
+            // Connection dot + Menu
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Left side: LT + LB
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Bottom) {
-                    AnalogTrigger(
-                        label = "LT",
-                        value = input.triggers.lt,
-                        onValueChange = viewModel::onLeftTrigger,
-                        onRelease = { viewModel.onLeftTrigger(0f) }
-                    )
-                    BumperButton(
-                        label = "LB",
-                        pressed = input.buttons.lb,
-                        onPress = { viewModel.onButtonChanged(GamepadButton.LB, true) },
-                        onRelease = { viewModel.onButtonChanged(GamepadButton.LB, false) }
-                    )
-                }
-
-                // Connection indicator
                 ConnectionDot(connState)
-
-                // Right side: RB + RT
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Bottom) {
-                    BumperButton(
-                        label = "RB",
-                        pressed = input.buttons.rb,
-                        onPress = { viewModel.onButtonChanged(GamepadButton.RB, true) },
-                        onRelease = { viewModel.onButtonChanged(GamepadButton.RB, false) }
-                    )
-                    AnalogTrigger(
-                        label = "RT",
-                        value = input.triggers.rt,
-                        onValueChange = viewModel::onRightTrigger,
-                        onRelease = { viewModel.onRightTrigger(0f) }
-                    )
+                IconButton(
+                    onClick = { showMenu = true },
+                    modifier = Modifier.size(36.dp)
+                        .background(BackgroundCard.copy(alpha = 0.85f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Menu, "Menu",
+                        tint = TextSecondary, modifier = Modifier.size(20.dp))
                 }
             }
 
-            // ── Main controller body ──────────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // RB — independent
+            BumperButton(
+                label = "RB", pressed = input.buttons.rb,
+                modifier = Modifier.offset(layout.rb.offsetX.dp, layout.rb.offsetY.dp),
+                scale = layout.rb.scaleX,
+                onPress   = { viewModel.onButtonChanged(GamepadButton.RB, true) },
+                onRelease = { viewModel.onButtonChanged(GamepadButton.RB, false) }
+            )
+            // RT — independent
+            AnalogTrigger(
+                label = "RT", value = input.triggers.rt,
+                modifier = Modifier.offset(layout.rt.offsetX.dp, layout.rt.offsetY.dp),
+                scale = layout.rt.scaleX,
+                onValueChange = viewModel::onRightTrigger,
+                onRelease = { viewModel.onRightTrigger(0f) }
+            )
+        }
+
+        // ── Main body ─────────────────────────────────────────────────────
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(top = 100.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left column: left stick + dpad
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // ── Left side: Left stick + D-pad ─────────────────────────
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    VirtualJoystick(
-                        size = 130.dp,
-                        onMove = { x, y -> viewModel.onLeftStick(x, y) },
-                        onRelease = viewModel::onLeftStickReleased,
-                        onClick = { viewModel.onButtonChanged(GamepadButton.LS, true)
-                                    viewModel.onButtonChanged(GamepadButton.LS, false) }
-                    )
-                    DPad(
-                        up = input.dpad.up,
-                        down = input.dpad.down,
-                        left = input.dpad.left,
-                        right = input.dpad.right,
-                        onDPadChange = viewModel::onDPadChanged
-                    )
-                }
-
-                // ── Center: Select / Guide / Start ────────────────────────
-                Column(
-                    modifier = Modifier.width(100.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CenterButton(
-                        label = "⊟",
-                        pressed = input.buttons.select,
-                        onPress = { viewModel.onButtonChanged(GamepadButton.SELECT, true) },
-                        onRelease = { viewModel.onButtonChanged(GamepadButton.SELECT, false) }
-                    )
-                    // PlayLink / Guide button
-                    CenterButton(
-                        label = "🎮",
-                        pressed = input.buttons.guide,
-                        size = 44.dp,
-                        accentColor = GreenAccent,
-                        onPress = { viewModel.onButtonChanged(GamepadButton.GUIDE, true) },
-                        onRelease = { viewModel.onButtonChanged(GamepadButton.GUIDE, false) }
-                    )
-                    CenterButton(
-                        label = "⊞",
-                        pressed = input.buttons.start,
-                        onPress = { viewModel.onButtonChanged(GamepadButton.START, true) },
-                        onRelease = { viewModel.onButtonChanged(GamepadButton.START, false) }
-                    )
-                }
-
-                // ── Right side: Face buttons + Right stick ────────────────
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    // Face buttons in Xbox diamond arrangement
-                    FaceButtonCluster(
-                        aPressed = input.buttons.a,
-                        bPressed = input.buttons.b,
-                        xPressed = input.buttons.x,
-                        yPressed = input.buttons.y,
-                        onButton = { btn, pressed -> viewModel.onButtonChanged(btn, pressed) }
-                    )
-                    VirtualJoystick(
-                        size = 130.dp,
-                        onMove = { x, y -> viewModel.onRightStick(x, y) },
-                        onRelease = viewModel::onRightStickReleased,
-                        onClick = { viewModel.onButtonChanged(GamepadButton.RS, true)
-                                    viewModel.onButtonChanged(GamepadButton.RS, false) }
-                    )
-                }
+                VirtualJoystick(
+                    size = (130 * layout.leftStick.scaleX).dp,
+                    modifier = Modifier.offset(layout.leftStick.offsetX.dp, layout.leftStick.offsetY.dp),
+                    onMove = viewModel::onLeftStick,
+                    onRelease = viewModel::onLeftStickReleased,
+                    onClick = {
+                        viewModel.onButtonChanged(GamepadButton.LS, true)
+                        viewModel.onButtonChanged(GamepadButton.LS, false)
+                    }
+                )
+                DPad(
+                    up = input.dpad.up, down = input.dpad.down,
+                    left = input.dpad.left, right = input.dpad.right,
+                    modifier = Modifier.offset(layout.dpad.offsetX.dp, layout.dpad.offsetY.dp),
+                    buttonSize = (46 * layout.dpad.scaleX).dp,
+                    onDPadChange = viewModel::onDPadChanged
+                )
             }
+
+            // Centre: individual Select / Guide / Start
+            Column(
+                modifier = Modifier.width(100.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CenterButton("⊟", input.buttons.select,
+                    size = (38 * layout.select.scaleX).dp,
+                    modifier = Modifier.offset(layout.select.offsetX.dp, layout.select.offsetY.dp),
+                    onPress   = { viewModel.onButtonChanged(GamepadButton.SELECT, true) },
+                    onRelease = { viewModel.onButtonChanged(GamepadButton.SELECT, false) })
+                CenterButton("🎮", input.buttons.guide,
+                    size = (44 * layout.guide.scaleX).dp,
+                    accentColor = GreenAccent,
+                    modifier = Modifier.offset(layout.guide.offsetX.dp, layout.guide.offsetY.dp),
+                    onPress   = { viewModel.onButtonChanged(GamepadButton.GUIDE, true) },
+                    onRelease = { viewModel.onButtonChanged(GamepadButton.GUIDE, false) })
+                CenterButton("⊞", input.buttons.start,
+                    size = (38 * layout.start.scaleX).dp,
+                    modifier = Modifier.offset(layout.start.offsetX.dp, layout.start.offsetY.dp),
+                    onPress   = { viewModel.onButtonChanged(GamepadButton.START, true) },
+                    onRelease = { viewModel.onButtonChanged(GamepadButton.START, false) })
+            }
+
+            // Right column: face buttons + right stick
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                FaceButtonCluster(
+                    aPressed = input.buttons.a, bPressed = input.buttons.b,
+                    xPressed = input.buttons.x, yPressed = input.buttons.y,
+                    onButton = viewModel::onButtonChanged,
+                    btnSize  = (54 * layout.faceButtons.scaleX).dp,
+                    modifier = Modifier.offset(layout.faceButtons.offsetX.dp, layout.faceButtons.offsetY.dp)
+                )
+                VirtualJoystick(
+                    size = (130 * layout.rightStick.scaleX).dp,
+                    modifier = Modifier.offset(layout.rightStick.offsetX.dp, layout.rightStick.offsetY.dp),
+                    onMove = viewModel::onRightStick,
+                    onRelease = viewModel::onRightStickReleased,
+                    onClick = {
+                        viewModel.onButtonChanged(GamepadButton.RS, true)
+                        viewModel.onButtonChanged(GamepadButton.RS, false)
+                    }
+                )
+            }
+        }
+
+        // ── Dialogs ───────────────────────────────────────────────────────
+        if (showMenu) {
+            ControllerMenuDialog(
+                onDismiss    = { showMenu = false },
+                onSettings   = { showMenu = false; onNavigateSettings() },
+                onCustomize  = { showMenu = false; onNavigateCustomizer() },
+                onDisconnect = { showMenu = false; showDisconnectConfirm = true }
+            )
+        }
+        if (showDisconnectConfirm) {
+            DisconnectConfirmDialog(
+                onConfirm = { showDisconnectConfirm = false; viewModel.disconnect() },
+                onCancel  = { showDisconnectConfirm = false }
+            )
         }
     }
 }
@@ -190,99 +213,97 @@ fun ControllerScreen(
 
 @Composable
 private fun FaceButtonCluster(
-    aPressed: Boolean,
-    bPressed: Boolean,
-    xPressed: Boolean,
-    yPressed: Boolean,
-    onButton: (GamepadButton, Boolean) -> Unit
+    aPressed: Boolean, bPressed: Boolean, xPressed: Boolean, yPressed: Boolean,
+    onButton: (GamepadButton, Boolean) -> Unit,
+    btnSize: androidx.compose.ui.unit.Dp = 54.dp,
+    modifier: Modifier = Modifier
 ) {
-    val btnSize = 54.dp
     val spacing = 4.dp
-
-    Box(
-        modifier = Modifier.size(btnSize * 3 + spacing * 2),
-        contentAlignment = Alignment.Center
-    ) {
-        // Y – top
-        GamepadButtonCircle(
-            label = "Y", accentColor = ButtonY, pressed = yPressed, size = btnSize,
-            modifier = Modifier.align(Alignment.TopCenter),
-            onPress = { onButton(GamepadButton.Y, true) },
-            onRelease = { onButton(GamepadButton.Y, false) }
-        )
-        // X – left
-        GamepadButtonCircle(
-            label = "X", accentColor = ButtonX, pressed = xPressed, size = btnSize,
-            modifier = Modifier.align(Alignment.CenterStart),
-            onPress = { onButton(GamepadButton.X, true) },
-            onRelease = { onButton(GamepadButton.X, false) }
-        )
-        // B – right
-        GamepadButtonCircle(
-            label = "B", accentColor = ButtonB, pressed = bPressed, size = btnSize,
-            modifier = Modifier.align(Alignment.CenterEnd),
-            onPress = { onButton(GamepadButton.B, true) },
-            onRelease = { onButton(GamepadButton.B, false) }
-        )
-        // A – bottom
-        GamepadButtonCircle(
-            label = "A", accentColor = ButtonA, pressed = aPressed, size = btnSize,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            onPress = { onButton(GamepadButton.A, true) },
-            onRelease = { onButton(GamepadButton.A, false) }
-        )
+    Box(modifier = modifier.size(btnSize * 3 + spacing * 2), contentAlignment = Alignment.Center) {
+        GamepadButtonCircle("Y", ButtonY, yPressed, Modifier.align(Alignment.TopCenter),    btnSize, { onButton(GamepadButton.Y, true) }, { onButton(GamepadButton.Y, false) })
+        GamepadButtonCircle("X", ButtonX, xPressed, Modifier.align(Alignment.CenterStart),  btnSize, { onButton(GamepadButton.X, true) }, { onButton(GamepadButton.X, false) })
+        GamepadButtonCircle("B", ButtonB, bPressed, Modifier.align(Alignment.CenterEnd),    btnSize, { onButton(GamepadButton.B, true) }, { onButton(GamepadButton.B, false) })
+        GamepadButtonCircle("A", ButtonA, aPressed, Modifier.align(Alignment.BottomCenter), btnSize, { onButton(GamepadButton.A, true) }, { onButton(GamepadButton.A, false) })
     }
+}
+
+// ─── Menu dialog ──────────────────────────────────────────────────────────────
+
+@Composable
+private fun ControllerMenuDialog(
+    onDismiss: () -> Unit, onSettings: () -> Unit,
+    onCustomize: () -> Unit, onDisconnect: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(colors = CardDefaults.cardColors(containerColor = BackgroundCard),
+            shape = RoundedCornerShape(16.dp), modifier = Modifier.width(260.dp)) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("PlayLink Menu", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Spacer(Modifier.height(4.dp))
+                MenuBtn(Icons.Default.Settings,  "Settings",         onSettings)
+                MenuBtn(Icons.Default.Tune,      "Customize Layout", onCustomize)
+                HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 4.dp))
+                TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = DangerRed)) {
+                    Icon(Icons.Default.WifiOff, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Disconnect", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextMuted)) {
+                    Text("Cancel", fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary)) {
+        Icon(icon, null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), fontSize = 14.sp)
+        Icon(Icons.Default.ChevronRight, null, tint = TextMuted, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun DisconnectConfirmDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(onDismissRequest = onCancel, containerColor = BackgroundCard,
+        title   = { Text("Disconnect?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+        text    = { Text("This will end the connection to your PC.", color = TextSecondary, fontSize = 13.sp) },
+        confirmButton = {
+            Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = DangerRed)) { Text("Disconnect") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary)) { Text("Stay Connected") }
+        }
+    )
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 @Composable
 private fun ConnectionDot(state: ConnectionState) {
-    val color = when (state) {
-        is ConnectionState.Connected -> GreenAccent
-        else -> DangerRed
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(color, shape = androidx.compose.foundation.shape.CircleShape)
-        )
-        Text(
-            text = if (state is ConnectionState.Connected) "Connected" else "…",
-            fontSize = 11.sp,
-            color = color
-        )
+    val color = if (state is ConnectionState.Connected) GreenAccent else DangerRed
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
+        Text(if (state is ConnectionState.Connected) "Connected" else "…", fontSize = 11.sp, color = color)
     }
 }
 
 @Composable
 private fun DisconnectedOverlay(onDisconnected: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.85f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.SignalWifiOff,
-                contentDescription = null,
-                tint = DangerRed,
-                modifier = Modifier.size(64.dp)
-            )
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Icon(Icons.Default.SignalWifiOff, null, tint = DangerRed, modifier = Modifier.size(64.dp))
             Text("Disconnected", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Text("The connection to the PC was lost.", fontSize = 14.sp, color = TextSecondary)
-            Button(
-                onClick = onDisconnected,
-                colors = ButtonDefaults.buttonColors(containerColor = GreenAccent, contentColor = Color.Black)
-            ) {
+            Button(onClick = onDisconnected,
+                colors = ButtonDefaults.buttonColors(containerColor = GreenAccent, contentColor = Color.Black)) {
                 Text("Back to Connection Screen", fontWeight = FontWeight.Bold)
             }
         }
