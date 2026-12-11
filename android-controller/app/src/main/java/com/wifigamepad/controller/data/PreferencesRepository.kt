@@ -3,8 +3,10 @@ package com.wifigamepad.controller.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,40 +25,58 @@ data class ButtonLayout(
 )
 
 data class ControllerLayout(
-    // Individual triggers
     val lt: ButtonLayout = ButtonLayout(),
     val rt: ButtonLayout = ButtonLayout(),
-    // Individual bumpers
     val lb: ButtonLayout = ButtonLayout(),
     val rb: ButtonLayout = ButtonLayout(),
-    // Individual center buttons
     val select: ButtonLayout = ButtonLayout(),
     val guide:  ButtonLayout = ButtonLayout(),
     val start:  ButtonLayout = ButtonLayout(),
-    // Groups (unchanged)
     val faceButtons: ButtonLayout = ButtonLayout(),
     val leftStick:   ButtonLayout = ButtonLayout(),
     val rightStick:  ButtonLayout = ButtonLayout(),
     val dpad:        ButtonLayout = ButtonLayout()
 )
 
+/** Input rate options in Hz. */
+enum class InputRate(val hz: Int, val label: String) {
+    HZ_30(30, "30 Hz"),
+    HZ_60(60, "60 Hz"),
+    HZ_90(90, "90 Hz"),
+    HZ_120(120, "120 Hz");
+    companion object { fun fromHz(hz: Int) = entries.firstOrNull { it.hz == hz } ?: HZ_60 }
+}
+
+/** How triggers behave. */
+enum class TriggerMode(val label: String, val description: String) {
+    ANALOG("Analog", "Full pressure range (0–100%)"),
+    DIGITAL("Digital", "Acts as a binary button (0 or 100%)")
+}
+
 @Singleton
 class PreferencesRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
-        val KEY_DEVICE_NAME = stringPreferencesKey("device_name")
-        val KEY_LAST_IP     = stringPreferencesKey("last_ip")
-        val KEY_LAST_PORT   = stringPreferencesKey("last_port")
-        val KEY_DEAD_ZONE   = floatPreferencesKey("dead_zone")
-        val KEY_SENSITIVITY = floatPreferencesKey("sensitivity")
+        val KEY_DEVICE_NAME      = stringPreferencesKey("device_name")
+        val KEY_LAST_IP          = stringPreferencesKey("last_ip")
+        val KEY_LAST_PORT        = stringPreferencesKey("last_port")
+        val KEY_DEAD_ZONE        = floatPreferencesKey("dead_zone")
+        val KEY_SENSITIVITY      = floatPreferencesKey("sensitivity")
+        val KEY_VIBRATION        = booleanPreferencesKey("vibration_enabled")
+        val KEY_INPUT_RATE_HZ    = intPreferencesKey("input_rate_hz")
+        val KEY_TRIGGER_MODE     = stringPreferencesKey("trigger_mode")
+        val KEY_KEEP_SCREEN_ON   = booleanPreferencesKey("keep_screen_on")
+        val KEY_SHOW_LATENCY     = booleanPreferencesKey("show_latency_hud")
+        val KEY_SWAP_STICKS      = booleanPreferencesKey("swap_sticks")       // LS/RS swap (southpaw)
+        val KEY_INVERT_LEFT_Y    = booleanPreferencesKey("invert_left_y")
+        val KEY_INVERT_RIGHT_Y   = booleanPreferencesKey("invert_right_y")
 
         fun scaleXKey(g: String)  = floatPreferencesKey("layout_${g}_sx")
         fun scaleYKey(g: String)  = floatPreferencesKey("layout_${g}_sy")
         fun offsetXKey(g: String) = floatPreferencesKey("layout_${g}_ox")
         fun offsetYKey(g: String) = floatPreferencesKey("layout_${g}_oy")
 
-        // All persisted group keys
         val GROUPS = listOf(
             "lt", "rt", "lb", "rb",
             "select", "guide", "start",
@@ -64,11 +84,19 @@ class PreferencesRepository @Inject constructor(
         )
     }
 
-    val deviceName: Flow<String> = context.dataStore.data.map { it[KEY_DEVICE_NAME] ?: android.os.Build.MODEL }
-    val lastIp:     Flow<String> = context.dataStore.data.map { it[KEY_LAST_IP]     ?: "" }
-    val lastPort:   Flow<String> = context.dataStore.data.map { it[KEY_LAST_PORT]   ?: "55556" }
-    val deadZone:   Flow<Float>  = context.dataStore.data.map { it[KEY_DEAD_ZONE]   ?: 0.08f }
-    val sensitivity:Flow<Float>  = context.dataStore.data.map { it[KEY_SENSITIVITY] ?: 1.0f }
+    val deviceName:    Flow<String>  = context.dataStore.data.map { it[KEY_DEVICE_NAME]   ?: android.os.Build.MODEL }
+    val lastIp:        Flow<String>  = context.dataStore.data.map { it[KEY_LAST_IP]       ?: "" }
+    val lastPort:      Flow<String>  = context.dataStore.data.map { it[KEY_LAST_PORT]     ?: "55556" }
+    val deadZone:      Flow<Float>   = context.dataStore.data.map { it[KEY_DEAD_ZONE]     ?: 0.08f }
+    val sensitivity:   Flow<Float>   = context.dataStore.data.map { it[KEY_SENSITIVITY]   ?: 1.0f }
+    val vibration:     Flow<Boolean> = context.dataStore.data.map { it[KEY_VIBRATION]     ?: true }
+    val inputRateHz:   Flow<Int>     = context.dataStore.data.map { it[KEY_INPUT_RATE_HZ] ?: 60 }
+    val triggerMode:   Flow<String>  = context.dataStore.data.map { it[KEY_TRIGGER_MODE]  ?: TriggerMode.ANALOG.name }
+    val keepScreenOn:  Flow<Boolean> = context.dataStore.data.map { it[KEY_KEEP_SCREEN_ON]?: true }
+    val showLatency:   Flow<Boolean> = context.dataStore.data.map { it[KEY_SHOW_LATENCY]  ?: false }
+    val swapSticks:    Flow<Boolean> = context.dataStore.data.map { it[KEY_SWAP_STICKS]   ?: false }
+    val invertLeftY:   Flow<Boolean> = context.dataStore.data.map { it[KEY_INVERT_LEFT_Y] ?: false }
+    val invertRightY:  Flow<Boolean> = context.dataStore.data.map { it[KEY_INVERT_RIGHT_Y]?: false }
 
     val controllerLayout: Flow<ControllerLayout> = context.dataStore.data.map { prefs ->
         fun g(key: String) = ButtonLayout(
@@ -91,9 +119,17 @@ class PreferencesRepository @Inject constructor(
     suspend fun saveLastHost(ip: String, port: Int) {
         context.dataStore.edit { it[KEY_LAST_IP] = ip; it[KEY_LAST_PORT] = port.toString() }
     }
-    suspend fun saveDeadZone(value: Float)    { context.dataStore.edit { it[KEY_DEAD_ZONE]   = value } }
-    suspend fun saveSensitivity(value: Float) { context.dataStore.edit { it[KEY_SENSITIVITY] = value } }
-    suspend fun saveDeviceName(name: String)  { context.dataStore.edit { it[KEY_DEVICE_NAME] = name } }
+    suspend fun saveDeadZone(v: Float)       { context.dataStore.edit { it[KEY_DEAD_ZONE]     = v } }
+    suspend fun saveSensitivity(v: Float)    { context.dataStore.edit { it[KEY_SENSITIVITY]   = v } }
+    suspend fun saveDeviceName(n: String)    { context.dataStore.edit { it[KEY_DEVICE_NAME]   = n } }
+    suspend fun saveVibration(v: Boolean)    { context.dataStore.edit { it[KEY_VIBRATION]     = v } }
+    suspend fun saveInputRateHz(v: Int)      { context.dataStore.edit { it[KEY_INPUT_RATE_HZ] = v } }
+    suspend fun saveTriggerMode(v: String)   { context.dataStore.edit { it[KEY_TRIGGER_MODE]  = v } }
+    suspend fun saveKeepScreenOn(v: Boolean) { context.dataStore.edit { it[KEY_KEEP_SCREEN_ON]= v } }
+    suspend fun saveShowLatency(v: Boolean)  { context.dataStore.edit { it[KEY_SHOW_LATENCY]  = v } }
+    suspend fun saveSwapSticks(v: Boolean)   { context.dataStore.edit { it[KEY_SWAP_STICKS]   = v } }
+    suspend fun saveInvertLeftY(v: Boolean)  { context.dataStore.edit { it[KEY_INVERT_LEFT_Y] = v } }
+    suspend fun saveInvertRightY(v: Boolean) { context.dataStore.edit { it[KEY_INVERT_RIGHT_Y]= v } }
 
     suspend fun saveButtonLayout(group: String, layout: ButtonLayout) {
         context.dataStore.edit { prefs ->
