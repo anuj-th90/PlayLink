@@ -44,6 +44,7 @@ public partial class App : Application
         services.AddSingleton<IWebSocketServer, WebSocketServer>();
         services.AddSingleton<IUdpBeaconService, UdpBeaconService>();
         services.AddSingleton<IVirtualGamepad>(_ => GamepadFactory.Create());
+        services.AddSingleton<IKnownDeviceStore, KnownDeviceStore>();
 
         // Application services
         services.AddSingleton<HostService>();

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,7 +28,7 @@ import kotlin.math.sin
 @Composable
 fun ControllerScreen(
     onDisconnected: () -> Unit,
-    onNavigateSettings: () -> Unit,
+    onBackToHome: () -> Unit,
     onNavigateCustomizer: () -> Unit,
     viewModel: ControllerViewModel = hiltViewModel()
 ) {
@@ -214,7 +215,7 @@ fun ControllerScreen(
         if (showMenu) {
             ControllerMenuDialog(
                 onDismiss    = { showMenu = false },
-                onSettings   = { showMenu = false; onNavigateSettings() },
+                onBack       = { showMenu = false; onBackToHome() },
                 onCustomize  = { showMenu = false; onNavigateCustomizer() },
                 onDisconnect = { showMenu = false; showDisconnectConfirm = true }
             )
@@ -276,7 +277,7 @@ private fun FaceButtonCluster(
 
 @Composable
 private fun ControllerMenuDialog(
-    onDismiss: () -> Unit, onSettings: () -> Unit,
+    onDismiss: () -> Unit, onBack: () -> Unit,
     onCustomize: () -> Unit, onDisconnect: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -285,8 +286,8 @@ private fun ControllerMenuDialog(
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("PlayLink", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                 Spacer(Modifier.height(4.dp))
-                // Settings — layout customizer is inside settings
-                MenuBtn(Icons.Default.Settings, "Settings & Layout", onSettings)
+                MenuBtn(Icons.Default.Tune, "Customize Layout", onCustomize)
+                MenuBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back to Home", onBack)
                 HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 4.dp))
                 TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColors(contentColor = DangerRed)) {

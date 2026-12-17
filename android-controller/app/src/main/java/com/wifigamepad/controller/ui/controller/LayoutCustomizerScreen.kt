@@ -59,63 +59,62 @@ fun LayoutCustomizerScreen(
 
     val selectedLabel  = selectedKey?.let { GROUP_LABELS[it] }
     val selectedLayout = selectedKey?.let { layout.forGroup(it) }
+    var showMenu by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(BackgroundDeep)) {
 
-        // ── Top bar ───────────────────────────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(BackgroundCard)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-                    tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Customize Layout", fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold, color = TextPrimary)
-                Text(
-                    if (selectedKey == null)
-                        "Tap any button to select  ·  drag to move"
-                    else
-                        "✦ ${selectedLabel}  ·  drag to move  ·  slider to resize",
-                    fontSize = 10.sp,
-                    color = if (selectedKey == null) TextMuted else GreenAccent,
-                    maxLines = 1
+        // ── Canvas — no top bar, so the full screen height is available
+        // for positioning buttons (matches the in-game layout exactly) ──────
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val cW = maxWidth
+                val cH = maxHeight
+                val density = LocalDensity.current
+
+                // Layer 1: real button composables (non-interactive preview)
+                ControllerPreview(layout = layout, selectedKey = selectedKey)
+
+                // Layer 2: transparent drag+tap overlays for every button
+                DragOverlayLayer(
+                    layout      = layout,
+                    canvasW     = cW,
+                    canvasH     = cH,
+                    selectedKey = selectedKey,
+                    onSelect    = { key -> selectedKey = if (selectedKey == key) null else key },
+                    onDeselect  = { selectedKey = null },
+                    onDrag      = { key, dxDp, dyDp ->
+                        val g = layout.forGroup(key)
+                        viewModel.updateGroupOffset(key, g.offsetX + dxDp, g.offsetY + dyDp)
+                    }
                 )
             }
-            IconButton(onClick = { showResetConfirm = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.RestartAlt, "Reset All",
-                    tint = TextMuted, modifier = Modifier.size(20.dp))
-            }
-        }
 
-        // ── Canvas ────────────────────────────────────────────────────────
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            val cW = maxWidth
-            val cH = maxHeight
-            val density = LocalDensity.current
-
-            // Layer 1: real button composables (non-interactive preview)
-            ControllerPreview(layout = layout, selectedKey = selectedKey)
-
-            // Layer 2: transparent drag+tap overlays for every button
-            DragOverlayLayer(
-                layout      = layout,
-                canvasW     = cW,
-                canvasH     = cH,
-                selectedKey = selectedKey,
-                onSelect    = { key -> selectedKey = if (selectedKey == key) null else key },
-                onDeselect  = { selectedKey = null },
-                onDrag      = { key, dxDp, dyDp ->
-                    val g = layout.forGroup(key)
-                    viewModel.updateGroupOffset(key, g.offsetX + dxDp, g.offsetY + dyDp)
+            // ── Floating top-middle menu button ─────────────────────────
+            Box(modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 8.dp)) {
+                IconButton(
+                    onClick = { showMenu = true },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(SurfaceRaised, CircleShape)
+                ) {
+                    Icon(Icons.Default.MoreVert, "Menu",
+                        tint = TextSecondary, modifier = Modifier.size(18.dp))
                 }
-            )
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Reset All") },
+                        leadingIcon = { Icon(Icons.Default.RestartAlt, null) },
+                        onClick = { showMenu = false; showResetConfirm = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Back") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) },
+                        onClick = { showMenu = false; onBack() }
+                    )
+                }
+            }
         }
 
         // ── Bottom tray ───────────────────────────────────────────────────
@@ -279,9 +278,6 @@ private fun DragOverlayLayer(
             modifier = Modifier
                 .absoluteOffset(left, top)
                 .size(w, h)
-                .then(if (isSelected)
-                    Modifier.border(2.dp, GreenAccent, RoundedCornerShape(10.dp))
-                else Modifier)
                 .pointerInput(key, g.offsetX, g.offsetY) {
                     awaitPointerEventScope {
                         while (true) {

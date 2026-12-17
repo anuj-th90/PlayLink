@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using System.Windows.Media.Imaging;
@@ -37,6 +38,10 @@ public sealed partial class DashboardViewModel : ViewModelBase
     // ─── Status bar ───────────────────────────────────────────────────────────
     [ObservableProperty] private string _statusMessage = "Ready. Click Start Server to begin.";
 
+    // ─── Known devices ───────────────────────────────────────────────────────
+    public ObservableCollection<KnownDevice> KnownDevices { get; } = [];
+    public bool HasKnownDevices => KnownDevices.Count > 0;
+
     public DashboardViewModel(HostService host, IVirtualGamepad gamepad)
     {
         _host = host;
@@ -47,6 +52,31 @@ public sealed partial class DashboardViewModel : ViewModelBase
         _host.DeviceConnected += (_, device) => OnUi(() => OnDeviceConnected(device));
         _host.DeviceDisconnected += (_, reason) => OnUi(() => OnDeviceDisconnected(reason));
         _host.StatusMessage += msg => OnUi(() => StatusMessage = msg);
+        _host.KnownDevicesChanged += (_, _) => OnUi(RefreshKnownDevices);
+
+        RefreshKnownDevices();
+    }
+
+    private void RefreshKnownDevices()
+    {
+        KnownDevices.Clear();
+        foreach (var d in _host.KnownDevices)
+            KnownDevices.Add(d);
+        OnPropertyChanged(nameof(HasKnownDevices));
+        ClearKnownDevicesCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand]
+    private async Task ForgetKnownDeviceAsync(KnownDevice device)
+    {
+        if (device is null) return;
+        await _host.ForgetKnownDeviceAsync(device.DeviceName, device.LastAddress);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasKnownDevices))]
+    private async Task ClearKnownDevicesAsync()
+    {
+        await _host.ClearKnownDevicesAsync();
     }
 
     [RelayCommand(CanExecute = nameof(CanStartServer))]

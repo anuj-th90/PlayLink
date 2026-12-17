@@ -21,6 +21,9 @@ public sealed class MockVirtualGamepad : IVirtualGamepad
     public string AdapterName => "MockAdapter (NO REAL DEVICE — install ViGEmBus for game support)";
     public bool IsConnected { get; private set; }
 
+    // No real driver to receive feedback from — never raised.
+    public event EventHandler<(byte LargeMotor, byte SmallMotor)>? RumbleReceived;
+
     public Task<bool> ConnectAsync(CancellationToken ct = default)
     {
         IsConnected = true;

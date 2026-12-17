@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wifigamepad.controller.data.PreferencesRepository
+import com.wifigamepad.controller.data.RecentHost
 import com.wifigamepad.controller.domain.model.ConnectionState
 import com.wifigamepad.controller.domain.model.DiscoveredHost
 import com.wifigamepad.controller.network.GamepadWebSocketClient
@@ -15,6 +16,7 @@ import javax.inject.Inject
 
 data class ConnectionUiState(
     val discoveredHosts: List<DiscoveredHost> = emptyList(),
+    val recentHosts: List<RecentHost> = emptyList(),
     val connectionState: ConnectionState = ConnectionState.Disconnected,
     val manualIp: String = "",
     val manualPort: String = "55556",
@@ -57,12 +59,22 @@ class ConnectionViewModel @Inject constructor(
             }
         }
 
+        // Mirror previously connected hosts
+        viewModelScope.launch {
+            prefs.recentHosts.collect { hosts ->
+                _ui.update { it.copy(recentHosts = hosts) }
+            }
+        }
+
         // Mirror connection state
         viewModelScope.launch {
             wsClient.connectionState.collect { state ->
                 _ui.update { it.copy(connectionState = state) }
                 if (state is ConnectionState.Error) {
                     _ui.update { it.copy(errorMessage = state.message) }
+                }
+                if (state is ConnectionState.Connected) {
+                    prefs.rememberHost(state.host.name, state.host.ip, state.host.port)
                 }
             }
         }
@@ -91,6 +103,22 @@ class ConnectionViewModel @Inject constructor(
             prefs.saveDeviceName(state.deviceName)
         }
         wsClient.connect(host, pin, state.deviceName)
+    }
+
+    /** Prefills IP/port from a previously connected host; the PC still issues a fresh PIN each run. */
+    fun selectRecentHost(host: RecentHost) {
+        _ui.update {
+            it.copy(
+                manualIp = host.ip,
+                manualPort = host.port.toString(),
+                showManualEntry = true,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun forgetRecentHost(host: RecentHost) {
+        viewModelScope.launch { prefs.forgetHost(host.ip, host.port) }
     }
 
     fun connectManually() {

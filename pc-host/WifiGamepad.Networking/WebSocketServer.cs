@@ -74,12 +74,23 @@ public sealed class WebSocketServer : IWebSocketServer
             return;
         }
 
-        // Only one client at a time
-        if (_activeSocket is not null)
+        // Only one client at a time. If a previous socket is no longer actually
+        // open (closed/aborted but not yet cleaned up), evict it instead of
+        // rejecting the new connection — otherwise a stale reference blocks
+        // every reconnect attempt until the server is restarted.
+        var existing = _activeSocket;
+        if (existing is not null)
         {
-            Log.Warning("Rejected second connection from {IP} – already paired", remoteIp);
-            context.Response.StatusCode = StatusCodes.Status409Conflict;
-            return;
+            if (IsSocketOpen(existing))
+            {
+                Log.Warning("Rejected second connection from {IP} – already paired", remoteIp);
+                context.Response.StatusCode = StatusCodes.Status409Conflict;
+                return;
+            }
+
+            Log.Information("Evicting stale socket (state={State}) before accepting {IP}", existing.State, remoteIp);
+            _activeSocket = null;
+            try { existing.Dispose(); } catch { /* ignore */ }
         }
 
         var ws = await context.WebSockets.AcceptWebSocketAsync();
@@ -89,14 +100,31 @@ public sealed class WebSocketServer : IWebSocketServer
         Log.Information("Client connected from {IP}", _clientAddress);
         ClientConnected?.Invoke(this, new ClientConnectedEventArgs(_clientAddress));
 
-        await ReceiveLoopAsync(ws, _serverCts!.Token);
-
-        var reason = ws.CloseStatus?.ToString() ?? "unknown";
-        _activeSocket = null;
-        Log.Information("Client disconnected: {Reason}", reason);
-        ClientDisconnected?.Invoke(this, new ClientDisconnectedEventArgs(_clientAddress, reason));
-        _clientAddress = string.Empty;
+        try
+        {
+            await ReceiveLoopAsync(ws, _serverCts!.Token);
+        }
+        finally
+        {
+            // Only clear if this handler's socket is still the active one —
+            // a newer connection may already have replaced it (eviction above).
+            if (ReferenceEquals(_activeSocket, ws))
+            {
+                var reason = ws.CloseStatus?.ToString() ?? "unknown";
+                _activeSocket = null;
+                Log.Information("Client disconnected: {Reason}", reason);
+                ClientDisconnected?.Invoke(this, new ClientDisconnectedEventArgs(_clientAddress, reason));
+                _clientAddress = string.Empty;
+            }
+            try { ws.Dispose(); } catch { /* ignore */ }
+        }
     }
+
+    // A socket stuck in CloseSent/CloseReceived (peer never finished the
+    // handshake) is not usable for a new session — only a fully Open socket
+    // blocks a new connection; anything else is safe to evict immediately.
+    private static bool IsSocketOpen(WebSocket ws) =>
+        ws.State is WebSocketState.Open;
 
     private async Task ReceiveLoopAsync(WebSocket ws, CancellationToken ct)
     {
@@ -152,9 +180,25 @@ public sealed class WebSocketServer : IWebSocketServer
         if (ws is null) return;
         try
         {
-            await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, ct);
+            // CloseAsync performs a full close handshake and blocks until the
+            // peer acknowledges it. If the peer already vanished (app killed,
+            // network dropped) with no clean close frame, this can hang
+            // indefinitely — which holds the single-client slot open and makes
+            // every reconnect attempt fail until the server is restarted.
+            // Bound it, and fall back to a hard abort if it doesn't complete.
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+            await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, timeoutCts.Token);
         }
-        catch { /* ignore */ }
+        catch (OperationCanceledException)
+        {
+            Log.Warning("Graceful close timed out — aborting socket");
+            try { ws.Abort(); } catch { /* ignore */ }
+        }
+        catch
+        {
+            try { ws.Abort(); } catch { /* ignore */ }
+        }
     }
 
     public async Task StopAsync(CancellationToken ct = default)

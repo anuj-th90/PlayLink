@@ -44,6 +44,7 @@ public static class MessageType
     public const string Ping = "ping";
     public const string Pong = "pong";
     public const string Disconnect = "disconnect";
+    public const string Rumble = "rumble";
 }
 
 // ─── Android → PC messages ────────────────────────────────────────────────────
@@ -128,6 +129,19 @@ public sealed class DisconnectMessage
 {
     [JsonPropertyName("type")] public string Type => MessageType.Disconnect;
     [JsonPropertyName("reason")] public required string Reason { get; init; }
+}
+
+/// <summary>
+/// Force-feedback (rumble) command from the game, relayed from the virtual
+/// gamepad's XInput feedback to the Android client. Motor values are 0–255,
+/// matching XInput's native range (large = low-frequency/strong, small =
+/// high-frequency/sharp).
+/// </summary>
+public sealed class RumbleMessage
+{
+    [JsonPropertyName("type")] public string Type => MessageType.Rumble;
+    [JsonPropertyName("largeMotor")] public byte LargeMotor { get; init; }
+    [JsonPropertyName("smallMotor")] public byte SmallMotor { get; init; }
 }
 
 // ─── UDP discovery beacon ─────────────────────────────────────────────────────

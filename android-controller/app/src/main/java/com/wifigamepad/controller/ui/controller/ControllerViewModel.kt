@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.wifigamepad.controller.data.ControllerLayout
 import com.wifigamepad.controller.data.PreferencesRepository
 import com.wifigamepad.controller.domain.model.*
+import com.wifigamepad.controller.haptics.RumbleController
 import com.wifigamepad.controller.network.GamepadWebSocketClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -15,7 +16,8 @@ import kotlin.math.hypot
 @HiltViewModel
 class ControllerViewModel @Inject constructor(
     private val wsClient: GamepadWebSocketClient,
-    private val prefs: PreferencesRepository
+    private val prefs: PreferencesRepository,
+    private val rumbleController: RumbleController
 ) : ViewModel() {
 
     // ─── Settings ─────────────────────────────────────────────────────────────
@@ -36,6 +38,14 @@ class ControllerViewModel @Inject constructor(
         viewModelScope.launch { prefs.deadZone.collect { _deadZone.value = it } }
         viewModelScope.launch { prefs.sensitivity.collect { _sensitivity.value = it } }
         viewModelScope.launch { _input.collect { wsClient.sendInput(it) } }
+        viewModelScope.launch { prefs.vibration.collect { rumbleController.setEnabled(it) } }
+        viewModelScope.launch { wsClient.rumbleEvents.collect { rumbleController.onRumble(it) } }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        // Don't leave the motor buzzing if the screen is torn down mid-rumble.
+        rumbleController.stop()
     }
 
     // ─── Button events ────────────────────────────────────────────────────────

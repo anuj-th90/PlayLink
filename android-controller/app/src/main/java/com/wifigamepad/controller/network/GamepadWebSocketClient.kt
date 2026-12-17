@@ -6,13 +6,19 @@ import com.wifigamepad.controller.domain.model.ConnectionState
 import com.wifigamepad.controller.domain.model.ControllerInput
 import com.wifigamepad.controller.domain.model.DiscoveredHost
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.*
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Large/small motor strength, 0–255, matching the XInput range the PC reports. */
+data class RumbleEvent(val largeMotor: Int, val smallMotor: Int)
 
 @Singleton
 class GamepadWebSocketClient @Inject constructor(
@@ -27,6 +33,11 @@ class GamepadWebSocketClient @Inject constructor(
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
+
+    // Rumble events from the game, relayed via the PC host. Replay = 0 so a
+    // late subscriber (e.g. screen rotation) doesn't replay a stale buzz.
+    private val _rumbleEvents = MutableSharedFlow<RumbleEvent>(replay = 0, extraBufferCapacity = 4)
+    val rumbleEvents: SharedFlow<RumbleEvent> = _rumbleEvents.asSharedFlow()
 
     // Every connection attempt gets its own OkHttpClient so there is no
     // stale connection-pool state carried over from the previous session.
@@ -109,6 +120,9 @@ class GamepadWebSocketClient @Inject constructor(
         } catch (_: Exception) {}
         httpClient = null
 
+        // Make sure we don't leave the motors buzzing after disconnect.
+        _rumbleEvents.tryEmit(RumbleEvent(0, 0))
+
         if (notifyState) {
             _connectionState.value = ConnectionState.Disconnected
         }
@@ -160,6 +174,7 @@ class GamepadWebSocketClient @Inject constructor(
                 "pair_result" -> handlePairResult(text)
                 "pong"        -> { /* heartbeat ack */ }
                 "disconnect"  -> handleServerDisconnect()
+                "rumble"      -> handleRumble(text)
             }
         }
 
@@ -205,6 +220,13 @@ class GamepadWebSocketClient @Inject constructor(
             webSocket?.close(1000, "pair_failed")
             webSocket = null
         }
+    }
+
+    private fun handleRumble(json: String) {
+        val msg = runCatching {
+            ProtocolJson.decodeFromString(RumbleMessage.serializer(), json)
+        }.getOrNull() ?: return
+        _rumbleEvents.tryEmit(RumbleEvent(msg.largeMotor, msg.smallMotor))
     }
 
     private fun handleServerDisconnect() {

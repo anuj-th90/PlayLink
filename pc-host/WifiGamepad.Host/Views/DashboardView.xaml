@@ -19,6 +19,8 @@
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="16"/>
         <RowDefinition Height="Auto"/>
+        <RowDefinition Height="16"/>
+        <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
 
@@ -155,8 +157,55 @@
         </Grid>
       </Border>
 
+      <!-- ═══ Row 3: Previously connected devices ═════════════════════════════ -->
+      <Border Grid.Row="6" Style="{StaticResource Card}">
+        <StackPanel>
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Previously Connected Devices" Style="{StaticResource H2}"/>
+            <Button Grid.Column="1" Content="Clear All"
+                    Style="{StaticResource DangerButton}"
+                    Command="{Binding ClearKnownDevicesCommand}"
+                    Visibility="{Binding HasKnownDevices, Converter={StaticResource NativeBoolVis}}"/>
+          </Grid>
+
+          <TextBlock Text="No devices have connected yet."
+                     Style="{StaticResource Caption}"
+                     Visibility="{Binding HasKnownDevices, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
+
+          <ItemsControl ItemsSource="{Binding KnownDevices}"
+                        Visibility="{Binding HasKnownDevices, Converter={StaticResource NativeBoolVis}}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="{Binding DeviceName}" Style="{StaticResource Body}"/>
+                    <TextBlock Style="{StaticResource Caption}">
+                      <Run Text="{Binding LastAddress, Mode=OneWay}"/>
+                      <Run Text=" · last seen "/>
+                      <Run Text="{Binding LastConnectedAt, Mode=OneWay, StringFormat='{}{0:g}'}"/>
+                    </TextBlock>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Forget"
+                          Style="{StaticResource SecondaryButton}"
+                          Command="{Binding DataContext.ForgetKnownDeviceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                          CommandParameter="{Binding}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
       <!-- Status bar -->
-      <Border Grid.Row="5"
+      <Border Grid.Row="7"
               Background="{StaticResource BackgroundMediumBrush}"
               CornerRadius="4" Padding="12,6" Margin="0,16,0,0">
         <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource Caption}"/>

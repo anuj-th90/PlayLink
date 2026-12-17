@@ -14,8 +14,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "playlink_prefs")
+
+/** A host the user has successfully connected to before. */
+@Serializable
+data class RecentHost(
+    val name: String,
+    val ip: String,
+    val port: Int,
+    val lastConnectedAt: Long
+)
 
 data class ButtonLayout(
     val scaleX: Float = 1f,
@@ -61,6 +73,8 @@ class PreferencesRepository @Inject constructor(
         val KEY_DEVICE_NAME      = stringPreferencesKey("device_name")
         val KEY_LAST_IP          = stringPreferencesKey("last_ip")
         val KEY_LAST_PORT        = stringPreferencesKey("last_port")
+        val KEY_RECENT_HOSTS     = stringPreferencesKey("recent_hosts_json")
+        const val MAX_RECENT_HOSTS = 5
         val KEY_DEAD_ZONE        = floatPreferencesKey("dead_zone")
         val KEY_SENSITIVITY      = floatPreferencesKey("sensitivity")
         val KEY_VIBRATION        = booleanPreferencesKey("vibration_enabled")
@@ -87,6 +101,12 @@ class PreferencesRepository @Inject constructor(
     val deviceName:    Flow<String>  = context.dataStore.data.map { it[KEY_DEVICE_NAME]   ?: android.os.Build.MODEL }
     val lastIp:        Flow<String>  = context.dataStore.data.map { it[KEY_LAST_IP]       ?: "" }
     val lastPort:      Flow<String>  = context.dataStore.data.map { it[KEY_LAST_PORT]     ?: "55556" }
+
+    /** Previously connected hosts, most recently connected first. */
+    val recentHosts: Flow<List<RecentHost>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_RECENT_HOSTS] ?: return@map emptyList()
+        runCatching { Json.decodeFromString<List<RecentHost>>(raw) }.getOrDefault(emptyList())
+    }
     val deadZone:      Flow<Float>   = context.dataStore.data.map { it[KEY_DEAD_ZONE]     ?: 0.08f }
     val sensitivity:   Flow<Float>   = context.dataStore.data.map { it[KEY_SENSITIVITY]   ?: 1.0f }
     val vibration:     Flow<Boolean> = context.dataStore.data.map { it[KEY_VIBRATION]     ?: true }
@@ -118,6 +138,31 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun saveLastHost(ip: String, port: Int) {
         context.dataStore.edit { it[KEY_LAST_IP] = ip; it[KEY_LAST_PORT] = port.toString() }
+    }
+
+    /** Records a host as successfully connected — call this on pairing success, not on every attempt. */
+    suspend fun rememberHost(name: String, ip: String, port: Int) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_RECENT_HOSTS]
+                ?.let { runCatching { Json.decodeFromString<List<RecentHost>>(it) }.getOrDefault(emptyList()) }
+                ?: emptyList()
+
+            val updated = listOf(RecentHost(name, ip, port, System.currentTimeMillis())) +
+                current.filterNot { it.ip == ip && it.port == port }
+
+            prefs[KEY_RECENT_HOSTS] = Json.encodeToString(
+                ListSerializer(RecentHost.serializer()), updated.take(MAX_RECENT_HOSTS))
+        }
+    }
+
+    suspend fun forgetHost(ip: String, port: Int) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_RECENT_HOSTS]
+                ?.let { runCatching { Json.decodeFromString<List<RecentHost>>(it) }.getOrDefault(emptyList()) }
+                ?: emptyList()
+            prefs[KEY_RECENT_HOSTS] = Json.encodeToString(
+                ListSerializer(RecentHost.serializer()), current.filterNot { it.ip == ip && it.port == port })
+        }
     }
     suspend fun saveDeadZone(v: Float)       { context.dataStore.edit { it[KEY_DEAD_ZONE]     = v } }
     suspend fun saveSensitivity(v: Float)    { context.dataStore.edit { it[KEY_SENSITIVITY]   = v } }

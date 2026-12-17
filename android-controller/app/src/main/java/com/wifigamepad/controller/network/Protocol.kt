@@ -93,6 +93,14 @@ data class PongMessage(val type: String, val timestamp: Long)
 @Serializable
 data class DisconnectMessage(val type: String, val reason: String)
 
+/** Force-feedback from the game, relayed from the PC's virtual gamepad. 0–255 per motor. */
+@Serializable
+data class RumbleMessage(
+    val type: String = "rumble",
+    val largeMotor: Int,
+    val smallMotor: Int
+)
+
 // ─── UDP Beacon ───────────────────────────────────────────────────────────────
 
 @Serializable

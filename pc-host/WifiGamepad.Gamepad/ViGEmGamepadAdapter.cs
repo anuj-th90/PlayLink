@@ -39,12 +39,31 @@ public sealed class ViGEmGamepadAdapter : WifiGamepad.Core.Interfaces.IVirtualGa
     public string AdapterName => "ViGEmBus Xbox 360 Controller";
     public bool IsConnected { get; private set; }
 
+    public event EventHandler<(byte LargeMotor, byte SmallMotor)>? RumbleReceived;
+
     public Task<bool> ConnectAsync(CancellationToken ct = default)
     {
         try
         {
             _client = new ViGEmClient();
             _controller = _client.CreateXbox360Controller();
+            // Subscribed with a lambda (parameter types omitted) rather than a
+            // named method: the compiler infers both parameter types from
+            // IXbox360Controller.FeedbackReceived's own delegate signature, so
+            // this line compiles without this file needing to name the
+            // event-args type — its exact namespace differs across
+            // Nefarius.ViGEm.Client versions, which is what broke the build.
+            _controller.FeedbackReceived += (sender, e) =>
+            {
+                try
+                {
+                    RumbleReceived?.Invoke(this, (e.LargeMotor, e.SmallMotor));
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning("RumbleReceived handler threw: {Message}", ex.Message);
+                }
+            };
             _controller.Connect();
             IsConnected = true;
             Log.Information("ViGEmBus Xbox 360 virtual controller connected");
@@ -141,6 +160,12 @@ public sealed class ViGEmGamepadAdapter : WifiGamepad.Core.Interfaces.IVirtualGa
     private void Cleanup()
     {
         IsConnected = false;
+        // The feedback subscription is a lambda, not a named method, so it
+        // can't be individually unsubscribed by reference — Disconnect()
+        // below detaches the controller from the driver, and dropping the
+        // _controller reference afterward lets the whole object (handler
+        // included) be garbage collected. No leak as long as a new
+        // ConnectAsync() always replaces this instance rather than reusing it.
         try { _controller?.Disconnect(); } catch { /* ignore */ }
         try { _client?.Dispose(); } catch { /* ignore */ }
         _controller = null;

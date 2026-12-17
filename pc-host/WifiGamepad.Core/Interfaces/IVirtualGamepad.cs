@@ -33,4 +33,11 @@ public interface IVirtualGamepad : IDisposable
 
     /// <summary>Resets all axes and buttons to neutral (zero) state.</summary>
     void ResetAll();
+
+    /// <summary>
+    /// Raised when the game sends force-feedback (rumble) to the virtual
+    /// controller. Large/small motor values are 0–255 (XInput native range).
+    /// May be raised on a driver callback thread.
+    /// </summary>
+    event EventHandler<(byte LargeMotor, byte SmallMotor)>? RumbleReceived;
 }

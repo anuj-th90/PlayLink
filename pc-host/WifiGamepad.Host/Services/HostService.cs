@@ -18,6 +18,7 @@ public sealed class HostService : IAsyncDisposable
     private readonly INetworkInfoService _networkInfo;
     private readonly PairingService _pairing;
     private readonly ControllerInputService _inputService;
+    private readonly IKnownDeviceStore _knownDevices;
 
     private CancellationTokenSource? _cts;
     private Task? _watchdogTask;
@@ -43,6 +44,11 @@ public sealed class HostService : IAsyncDisposable
     public event EventHandler<ControllerState>? StateUpdated;
     public event Action<string>? StatusMessage;
 
+    /// <summary>Raised whenever the known-device list changes (remember/forget/clear).</summary>
+    public event EventHandler? KnownDevicesChanged;
+
+    public IReadOnlyList<WifiGamepad.Core.Models.KnownDevice> KnownDevices => _knownDevices.Devices;
+
     public const int WebSocketPort = 55556;
 
     public HostService(
@@ -51,7 +57,8 @@ public sealed class HostService : IAsyncDisposable
         IVirtualGamepad gamepad,
         INetworkInfoService networkInfo,
         PairingService pairing,
-        ControllerInputService inputService)
+        ControllerInputService inputService,
+        IKnownDeviceStore knownDevices)
     {
         _wsServer = wsServer;
         _udpBeacon = udpBeacon;
@@ -59,12 +66,42 @@ public sealed class HostService : IAsyncDisposable
         _networkInfo = networkInfo;
         _pairing = pairing;
         _inputService = inputService;
+        _knownDevices = knownDevices;
 
         // Wire events
         _wsServer.ClientConnected += OnClientConnected;
         _wsServer.ClientDisconnected += OnClientDisconnected;
         _wsServer.MessageReceived += OnMessageReceived;
         _inputService.StateUpdated += (_, state) => StateUpdated?.Invoke(this, state);
+        _gamepad.RumbleReceived += OnRumbleReceived;
+    }
+
+    // ─── Rumble (force feedback) relay ────────────────────────────────────────
+    //
+    // Games can set force-feedback at a high rate (some update every frame).
+    // We don't need to forward every single event — only when the motor
+    // values actually change — which keeps the socket quiet during steady
+    // rumble and avoids flooding the 60Hz input channel.
+    private byte _lastLargeMotor;
+    private byte _lastSmallMotor;
+
+    private async void OnRumbleReceived(object? sender, (byte LargeMotor, byte SmallMotor) feedback)
+    {
+        if (ConnectedDevice is null) return;
+        if (feedback.LargeMotor == _lastLargeMotor && feedback.SmallMotor == _lastSmallMotor) return;
+
+        _lastLargeMotor = feedback.LargeMotor;
+        _lastSmallMotor = feedback.SmallMotor;
+
+        try
+        {
+            var msg = new RumbleMessage { LargeMotor = feedback.LargeMotor, SmallMotor = feedback.SmallMotor };
+            await _wsServer.SendAsync(ProtocolSerializer.Serialize(msg));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Failed to relay rumble: {Message}", ex.Message);
+        }
     }
 
     public async Task StartAsync(CancellationToken ct = default)
@@ -73,6 +110,10 @@ public sealed class HostService : IAsyncDisposable
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         LocalIpAddress = _networkInfo.GetLocalIpAddress();
+
+        // Load device history (safe to call repeatedly)
+        await _knownDevices.LoadAsync(_cts.Token);
+        KnownDevicesChanged?.Invoke(this, EventArgs.Empty);
 
         // Start WebSocket server
         await _wsServer.StartAsync(WebSocketPort, _cts.Token);
@@ -137,6 +178,8 @@ public sealed class HostService : IAsyncDisposable
 
         _gamepad.ResetAll();
         _inputService.Reset();
+        _lastLargeMotor = 0;
+        _lastSmallMotor = 0;
 
         var msg = ProtocolSerializer.Serialize(
             new DisconnectMessage { Reason = "host_disconnect" });
@@ -175,6 +218,8 @@ public sealed class HostService : IAsyncDisposable
 
         _gamepad.ResetAll();
         _inputService.Reset();
+        _lastLargeMotor = 0;
+        _lastSmallMotor = 0;
 
         ConnectedDevice = null;
 
@@ -223,6 +268,9 @@ public sealed class HostService : IAsyncDisposable
             Log.Information("Device paired: {Device}", ConnectedDevice.DisplayName);
             DeviceConnected?.Invoke(this, ConnectedDevice);
             _pairing.RegeneratePin(); // Invalidate used PIN
+
+            await _knownDevices.RememberAsync(ConnectedDevice.DeviceName, ConnectedDevice.RemoteAddress);
+            KnownDevicesChanged?.Invoke(this, EventArgs.Empty);
         }
         else
         {
@@ -262,6 +310,18 @@ public sealed class HostService : IAsyncDisposable
         await _wsServer.SendAsync(
             ProtocolSerializer.Serialize(pong));
     }
+    public async Task ForgetKnownDeviceAsync(string deviceName, string address)
+    {
+        await _knownDevices.ForgetAsync(deviceName, address);
+        KnownDevicesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public async Task ClearKnownDevicesAsync()
+    {
+        await _knownDevices.ClearAsync();
+        KnownDevicesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public string GetPairingPin() => _pairing.CurrentPin;
 
     public string GetQrCodeData() =>

@@ -114,6 +114,22 @@ fun ConnectTab(
             )
         }
 
+        // Previously connected hosts
+        if (ui.recentHosts.isNotEmpty()) {
+            SectionCard(title = "Recent") {
+                ui.recentHosts.forEach { host ->
+                    RecentHostRow(
+                        host = host,
+                        onClick = { viewModel.selectRecentHost(host) },
+                        onForget = { viewModel.forgetRecentHost(host) },
+                        enabled = ui.connectionState is ConnectionState.Disconnected
+                               || ui.connectionState is ConnectionState.Error
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+
         // Discovered hosts
         SectionCard(title = "Discovered PCs") {
             if (ui.discoveredHosts.isEmpty()) {
@@ -228,6 +244,35 @@ fun HostRow(host: DiscoveredHost, onClick: () -> Unit, enabled: Boolean) {
                 fontFamily = FontFamily.Monospace)
         }
         Icon(Icons.Default.ChevronRight, null, tint = TextMuted)
+    }
+}
+
+@Composable
+fun RecentHostRow(
+    host: com.wifigamepad.controller.data.RecentHost,
+    onClick: () -> Unit,
+    onForget: () -> Unit,
+    enabled: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(SurfaceRaised)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Default.History, null, tint = TextSecondary)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(host.name, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextPrimary)
+            Text("${host.ip}:${host.port}", fontSize = 12.sp, color = TextSecondary,
+                fontFamily = FontFamily.Monospace)
+        }
+        IconButton(onClick = onForget, modifier = Modifier.size(28.dp)) {
+            Icon(Icons.Default.Close, "Forget", tint = TextMuted, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
