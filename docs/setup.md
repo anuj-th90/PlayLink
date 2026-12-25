@@ -156,6 +156,63 @@ See [`docs/performance.md`](performance.md) for latency benchmarking instruction
 
 ---
 
+## Releasing a Version (PC + Android)
+
+Both halves ship as separate downloads — a user grabs the PC exe once to run
+the server, and the APK once to install on their phone. There's no
+auto-update; a release is just the two files attached together, e.g. to a
+GitHub Release tagged `v1.0.0`.
+
+### PC — standalone exe
+
+See **Step 3, Option C** above:
+```powershell
+cd pc-host
+dotnet publish WifiGamepad.Host -c Release -p:PublishProfile=win-x64-standalone
+```
+Zip the `publish/` output folder (it's a self-contained runtime, not a single
+tiny file) — e.g. `PlayLink-PC-v1.0.0-win-x64.zip`.
+
+### Android — signed release APK
+
+A debug APK (Option B above) is unsigned and not meant for distribution —
+Android will refuse to install a release build with no signature at all, so
+this needs a one-time signing key first.
+
+**One-time setup (per machine that builds releases):**
+1. Generate a keystore (requires a JDK; keep the file and passwords safe —
+   if you lose this keystore you can never publish an update to an already-
+   installed APK under the same `applicationId`, only a fresh install):
+   ```bash
+   keytool -genkeypair -v -keystore playlink-release.jks -alias playlink \
+     -keyalg RSA -keysize 2048 -validity 10000
+   ```
+   Put the resulting `.jks` file at the repo root (already gitignored).
+2. Copy `keystore.properties.example` → `keystore.properties` (repo root,
+   also gitignored) and fill in the real `storePassword`/`keyPassword`.
+
+**Every release after that:**
+```bash
+cd android-controller
+./gradlew assembleRelease
+# Signed APK at: app/build/outputs/apk/release/app-release.apk
+```
+Rename it for clarity, e.g. `PlayLink-Android-v1.0.0.apk`.
+
+If `keystore.properties` is missing, `assembleRelease` still builds (ProGuard/
+R8 minified) but produces an **unsigned** APK that won't install on a real
+device — only use that for inspecting the minified build locally, never for
+distribution.
+
+### Version numbers
+
+Bump both before tagging a release:
+- PC: no separate version field currently tracked — tag the git commit/release itself (e.g. `v1.0.0`)
+- Android: `versionCode` (integer, must increase every release) and
+  `versionName` (the human-readable string) in `android-controller/app/build.gradle.kts`
+
+---
+
 ## Ports Reference
 
 | Port | Protocol | Direction | Purpose |
