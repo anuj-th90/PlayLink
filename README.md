@@ -4,6 +4,37 @@
 
 No Bluetooth. No USB. No internet. Just your local network.
 
+![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-informational)
+![Status](https://img.shields.io/badge/status-active%20development-yellow)
+![License](https://img.shields.io/badge/license-GPLv3-blue)
+
+---
+
+## Why PlayLink
+
+Most phone-as-controller tools either need a paid app, a cloud relay, Bluetooth
+pairing friction, or a USB cable tying the phone to the desk. PlayLink doesn't:
+
+- **No Bluetooth pairing dance.** Phones and controllers often fight over
+  Bluetooth stack quirks and connection drops — PlayLink uses plain Wi-Fi on
+  your existing LAN instead.
+- **No cloud, no account, no internet dependency.** Everything — discovery,
+  pairing, input — stays on the local network. The PC and phone talk directly.
+- **No USB cable.** If your phone is already next to you and your PC supports
+  virtual controllers, that's the whole stack you need.
+- **Looks like a real Xbox 360 controller to Windows.** Through ViGEmBus, any
+  game or launcher that supports Xbox controllers works with PlayLink —
+  no per-game configuration.
+
+This started as a final-year engineering project to build a complete,
+real-time client/server system end to end — wire protocol, input latency
+budgets, reconnect/reliability edge cases, cross-platform UI (WPF + Jetpack
+Compose) — rather than a toy demo. It's a genuine working tool, not just a
+proof of concept: see [Project Status](#project-status) below for exactly
+what's implemented and what's still being hardened.
+
 ---
 
 ## How It Works
@@ -210,3 +241,58 @@ dotnet test
 ```
 
 Covers protocol parsing, sequence validation, timeout/reliability scenarios, and network info detection. The test suite uses `NSubstitute` mocks — ViGEmBus is never required to run tests.
+
+---
+
+## Project Status
+
+All core phases (PC host, Android connectivity, controller UI, ViGEm input
+processing, reliability/reconnect handling) are implemented and functional.
+Development is ongoing — recent work has focused on real-world bug fixes
+surfaced through actual device testing:
+
+- Fixed a stuck-analog-stick bug where a release could be silently dropped by
+  the input rate limiter instead of resetting to neutral
+- Fixed UDP discovery silently broadcasting out the wrong network interface
+  on multi-adapter PCs
+- Fixed the virtual Xbox controller registering with Windows at server
+  start instead of on actual phone pairing (was triggering false "controller
+  connected" alerts in apps like Steam)
+- Fixed sustained rumble/vibration cutting out after ~300ms instead of
+  holding for the duration of the game's feedback
+- Added latency display, phone battery reporting, and a persistent
+  "connected" notification on Android
+
+If you hit something that doesn't work, [`docs/troubleshooting.md`](docs/troubleshooting.md)
+is the first place to check, followed by opening an issue with your PC's
+network setup (adapters, VPN/WSL/virtualization software) and Android version
+— most bugs found so far have been environment-specific edge cases rather
+than one-size-fits-all breaks.
+
+---
+
+## Contributing
+
+This is primarily a personal/academic project, but issues and pull requests
+are welcome — bug reports with repro steps are especially useful given how
+many issues so far have turned out to be specific to a particular network
+setup or Android/Windows version.
+
+---
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE) (GPLv3).
+In short: you're free to use, modify, and redistribute this project,
+including commercially — but any distributed modified version must also
+be released under GPLv3 with its source available. See the [`LICENSE`](LICENSE)
+file for the full terms.
+
+---
+
+## Tech Stack & Credits
+
+- **PC Host:** C# / .NET 10, WPF, ASP.NET Core Kestrel (embedded WebSocket server), [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet), [Serilog](https://serilog.net/), [QRCoder](https://github.com/codebude/QRCoder)
+- **Virtual controller:** [ViGEmBus](https://github.com/nefarius/ViGEmBus) + [Nefarius.ViGEm.Client](https://github.com/nefarius/ViGEm.NET) — the open-source driver and client library that make Windows see the phone as a real Xbox 360 controller
+- **Android:** Kotlin, Jetpack Compose, Hilt, OkHttp (WebSocket client), CameraX + ML Kit (QR scanning), DataStore
+- **Testing:** xUnit, NSubstitute, FluentAssertions

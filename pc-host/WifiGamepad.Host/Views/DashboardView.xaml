@@ -146,6 +146,26 @@
               <TextBlock Grid.Column="2" Text="Connected at" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
               <TextBlock Grid.Column="3" Text="{Binding ConnectedSince}" Style="{StaticResource Mono}"/>
             </Grid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"
+                        Visibility="{Binding ShowBattery, Converter={StaticResource NativeBoolVis}}">
+              <TextBlock Text="Battery" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock Text="{Binding BatteryText}" Style="{StaticResource Mono}">
+                <TextBlock.Foreground>
+                  <SolidColorBrush Color="{Binding BatteryColor}"/>
+                </TextBlock.Foreground>
+              </TextBlock>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"
+                        Visibility="{Binding ShowLatency, Converter={StaticResource NativeBoolVis}}">
+              <TextBlock Text="Latency" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock Text="{Binding LatencyText}" Style="{StaticResource Mono}">
+                <TextBlock.Foreground>
+                  <SolidColorBrush Color="{Binding LatencyColor}"/>
+                </TextBlock.Foreground>
+              </TextBlock>
+            </StackPanel>
           </StackPanel>
 
           <Button Grid.Column="1"

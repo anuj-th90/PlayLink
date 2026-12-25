@@ -71,12 +71,20 @@ cd pc-host
 dotnet run --project WifiGamepad.Host
 ```
 
-### Option C — Publish a self-contained EXE
+### Option C — Publish a self-contained, single-file EXE
+This is what you want for handing the app to someone else to run — it bundles
+the .NET runtime into the exe itself, so it works on a PC with no .NET
+installed. It does NOT include the ViGEmBus driver (step above) — that's a
+one-time separate install on the target machine; without it the app still
+runs, just using a mock controller that doesn't actually appear to
+Windows/Steam.
 ```powershell
 cd pc-host
-dotnet publish WifiGamepad.Host -c Release -r win-x64 --self-contained true -o ./publish
-# Run: ./publish/WifiGamepad.Host.exe
+dotnet publish WifiGamepad.Host -c Release -p:PublishProfile=win-x64-standalone
+# Output: WifiGamepad.Host/bin/Release/net10.0-windows/win-x64/publish/WifiGamepad.Host.exe
 ```
+(Profile defined in `WifiGamepad.Host/Properties/PublishProfiles/win-x64-standalone.pubxml`
+if you want to see or tweak the exact settings.)
 
 Once running:
 1. Click **Start Server** on the Dashboard

@@ -1,10 +1,15 @@
 package com.wifigamepad.controller.network
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.util.Log
 import com.wifigamepad.controller.di.ApplicationScope
 import com.wifigamepad.controller.domain.model.ConnectionState
 import com.wifigamepad.controller.domain.model.ControllerInput
 import com.wifigamepad.controller.domain.model.DiscoveredHost
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,17 +27,41 @@ data class RumbleEvent(val largeMotor: Int, val smallMotor: Int)
 
 @Singleton
 class GamepadWebSocketClient @Inject constructor(
-    @ApplicationScope private val appScope: CoroutineScope
+    @ApplicationScope private val appScope: CoroutineScope,
+    @ApplicationContext private val context: Context
 ) {
     companion object {
         private const val TAG = "WsClient"
         private const val HEARTBEAT_INTERVAL_MS = 3_000L
-        private const val INPUT_THROTTLE_MS     = 16L    // ~60 Hz
+        private const val DEFAULT_INPUT_RATE_HZ = 60
         private const val INPUT_KEEPALIVE_MS    = 100L
+        // Battery rarely changes meaningfully faster than this — no point
+        // reporting it on every 3s heartbeat tick.
+        private const val BATTERY_REPORT_INTERVAL_MS = 30_000L
+    }
+
+    // Was a hardcoded `const val INPUT_THROTTLE_MS = 16L` (60Hz) — but
+    // Settings → "Input rate" (InputRate: 30/60/90/120Hz) was already stored
+    // in PreferencesRepository and never actually applied anywhere. Now
+    // settable via setInputRateHz(), called from ControllerViewModel.
+    @Volatile private var inputThrottleMs: Long = 1000L / DEFAULT_INPUT_RATE_HZ
+
+    /** Changes how often sendInput() will actually transmit a changed value. */
+    fun setInputRateHz(hz: Int) {
+        if (hz <= 0) return
+        inputThrottleMs = (1000L / hz).coerceAtLeast(1L)
     }
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
+
+    // Round-trip latency to the PC, measured from the existing ping/pong
+    // heartbeat (every HEARTBEAT_INTERVAL_MS) — no extra traffic needed, we
+    // were already sending pings and discarding the pong replies. null until
+    // the first pong of a session arrives; reset to null on disconnect so a
+    // stale number from a previous session is never shown.
+    private val _latencyMs = MutableStateFlow<Long?>(null)
+    val latencyMs: StateFlow<Long?> = _latencyMs.asStateFlow()
 
     // Rumble events from the game, relayed via the PC host. Replay = 0 so a
     // late subscriber (e.g. screen rotation) doesn't replay a stale buzz.
@@ -51,6 +80,10 @@ class GamepadWebSocketClient @Inject constructor(
     private var heartbeatJob : Job? = null
     private var lastInput    : ControllerInput? = null
     private var lastInputSentMs = 0L
+    private var pendingFlushJob: Job? = null
+    private var lastBatterySentMs = 0L
+    private var lastBatteryPercent = -1
+    private var lastBatteryCharging: Boolean? = null
 
     // ─── Public API ───────────────────────────────────────────────────────────
 
@@ -64,6 +97,8 @@ class GamepadWebSocketClient @Inject constructor(
         deviceName  = name
         sequence    = 0L
         lastInput   = null
+        latestRequestedInput = null
+        _latencyMs.value = null
 
         doConnect(host)
     }
@@ -74,18 +109,64 @@ class GamepadWebSocketClient @Inject constructor(
     }
 
     fun sendInput(input: ControllerInput) {
+        latestRequestedInput = input // see scheduleTrailingFlush for why this is tracked separately
+
         val ws = webSocket ?: return
         if (_connectionState.value !is ConnectionState.Connected) return
 
         val now     = System.currentTimeMillis()
         val elapsed = now - lastInputSentMs
         if (input == lastInput && elapsed < INPUT_KEEPALIVE_MS) return
-        if (input != lastInput && elapsed < INPUT_THROTTLE_MS)  return
 
+        if (input != lastInput && elapsed < inputThrottleMs) {
+            // Rate-limited to the user's configured input rate (Settings →
+            // "Input rate", default 60Hz) — but this must NOT be a silent
+            // drop. _input only re-emits when something actually changes
+            // (button press, stick move, stick RELEASE), so if this changed
+            // value happens to land inside the throttle window of the
+            // previous send — which is virtually guaranteed for a release,
+            // since onDragEnd fires immediately after the last onDrag — and
+            // nothing else changes afterwards, there is no future emission
+            // to naturally flush it. That previously left the PC holding the
+            // last non-zero stick position forever (reported as "steering
+            // stays turned after letting go of the stick"). Schedule a
+            // trailing flush instead of dropping it, so the latest state is
+            // always eventually delivered even if this was the final update.
+            scheduleTrailingFlush(input, inputThrottleMs - elapsed)
+            return
+        }
+
+        pendingFlushJob?.cancel()
         lastInput        = input
         lastInputSentMs  = now
         val json = ProtocolJson.encodeToString(InputMessage.serializer(), input.toInputMessage(++sequence))
         ws.send(json)
+    }
+
+    // The most recent input ControllerViewModel asked to send, regardless of
+    // whether it was actually transmitted yet — tracked separately from
+    // lastInput (which only reflects what was last put ON THE WIRE) so a
+    // scheduled trailing flush can tell whether it's still current or a
+    // newer sendInput() call has since superseded it.
+    @Volatile private var latestRequestedInput: ControllerInput? = null
+
+    private fun scheduleTrailingFlush(input: ControllerInput, delayMs: Long) {
+        pendingFlushJob?.cancel()
+        pendingFlushJob = appScope.launch {
+            delay(delayMs.coerceAtLeast(1L))
+            // Only flush if this is still the latest state requested and the
+            // connection is still up — a newer sendInput() call (or a
+            // disconnect) in the meantime takes priority and already
+            // handled/will handle delivery itself.
+            if (input != latestRequestedInput) return@launch
+            val ws = webSocket ?: return@launch
+            if (_connectionState.value !is ConnectionState.Connected) return@launch
+
+            lastInput = input
+            lastInputSentMs = System.currentTimeMillis()
+            val json = ProtocolJson.encodeToString(InputMessage.serializer(), input.toInputMessage(++sequence))
+            ws.send(json)
+        }
     }
 
     // ─── Internal ─────────────────────────────────────────────────────────────
@@ -99,6 +180,8 @@ class GamepadWebSocketClient @Inject constructor(
     private fun tearDown(notifyState: Boolean, reason: String = "user_disconnect") {
         heartbeatJob?.cancel()
         heartbeatJob = null
+        pendingFlushJob?.cancel()
+        pendingFlushJob = null
 
         val ws = webSocket
         webSocket = null
@@ -172,7 +255,7 @@ class GamepadWebSocketClient @Inject constructor(
             Log.d(TAG, "Received: $text")
             when (peekType(text)) {
                 "pair_result" -> handlePairResult(text)
-                "pong"        -> { /* heartbeat ack */ }
+                "pong"        -> handlePong(text)
                 "disconnect"  -> handleServerDisconnect()
                 "rumble"      -> handleRumble(text)
             }
@@ -189,6 +272,13 @@ class GamepadWebSocketClient @Inject constructor(
             Log.e(TAG, msg, t)
             heartbeatJob?.cancel()
             this@GamepadWebSocketClient.webSocket = null
+            // The rumble motor now loops indefinitely at the last requested
+            // amplitude (see RumbleController) instead of self-expiring after
+            // a short one-shot, so any path that ends the session must
+            // explicitly stop it — otherwise an unexpected drop mid-rumble
+            // would leave the phone buzzing forever.
+            _rumbleEvents.tryEmit(RumbleEvent(0, 0))
+            _latencyMs.value = null
             _connectionState.value = ConnectionState.Error(msg)
         }
 
@@ -196,6 +286,8 @@ class GamepadWebSocketClient @Inject constructor(
             Log.i(TAG, "WebSocket closed: $reason")
             heartbeatJob?.cancel()
             this@GamepadWebSocketClient.webSocket = null
+            _rumbleEvents.tryEmit(RumbleEvent(0, 0))
+            _latencyMs.value = null
             // Only emit Disconnected if we didn't already set a new state
             // (e.g. a new connect() call may have already set Connecting)
             if (_connectionState.value !is ConnectionState.Connecting) {
@@ -229,15 +321,30 @@ class GamepadWebSocketClient @Inject constructor(
         _rumbleEvents.tryEmit(RumbleEvent(msg.largeMotor, msg.smallMotor))
     }
 
+    private fun handlePong(json: String) {
+        val msg = runCatching {
+            ProtocolJson.decodeFromString(PongMessage.serializer(), json)
+        }.getOrNull() ?: return
+        val rtt = System.currentTimeMillis() - msg.timestamp
+        if (rtt >= 0) _latencyMs.value = rtt // guard against clock adjustments mid-flight
+    }
+
     private fun handleServerDisconnect() {
         heartbeatJob?.cancel()
         webSocket?.close(1000, "server_disconnect")
         webSocket = null
+        _rumbleEvents.tryEmit(RumbleEvent(0, 0))
+        _latencyMs.value = null
         _connectionState.value = ConnectionState.Disconnected
     }
 
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
+        // Reset so a fresh session always reports its current battery level
+        // once, rather than waiting out the interval from the previous session.
+        lastBatterySentMs = 0L
+        lastBatteryPercent = -1
+        lastBatteryCharging = null
         heartbeatJob = appScope.launch {
             while (isActive) {
                 delay(HEARTBEAT_INTERVAL_MS)
@@ -248,7 +355,47 @@ class GamepadWebSocketClient @Inject constructor(
                         PingMessage(timestamp = System.currentTimeMillis())
                     )
                 )
+                maybeSendBattery(ws)
             }
         }
+    }
+
+    /**
+     * Reads the sticky battery-changed broadcast (no registered receiver needed)
+     * and sends it to the PC when it's changed, or periodically as a keepalive
+     * so the dashboard doesn't show stale data if a single update was missed.
+     */
+    private fun maybeSendBattery(ws: WebSocket) {
+        val now = System.currentTimeMillis()
+        if (now - lastBatterySentMs < BATTERY_REPORT_INTERVAL_MS &&
+            lastBatteryPercent >= 0
+        ) return
+
+        val status = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return
+
+        val level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return
+        val percent = (level * 100) / scale
+
+        val plugged = status.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val charging = plugged != 0
+
+        if (percent == lastBatteryPercent && charging == lastBatteryCharging &&
+            now - lastBatterySentMs < BATTERY_REPORT_INTERVAL_MS
+        ) return
+
+        lastBatteryPercent = percent
+        lastBatteryCharging = charging
+        lastBatterySentMs = now
+
+        ws.send(
+            ProtocolJson.encodeToString(
+                BatteryMessage.serializer(),
+                BatteryMessage(percent = percent, charging = charging)
+            )
+        )
     }
 }

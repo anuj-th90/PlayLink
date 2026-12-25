@@ -51,11 +51,13 @@ fun PlayLinkApp(navController: NavHostController, deepLinkIntent: Intent?) {
                     }
                 },
                 // "Back" leaves the controller screen for the home/landing screen
-                // WITHOUT disconnecting — the socket (a Hilt singleton) stays alive.
-                // CONTROLLER is kept on the back stack so returning to it later
-                // (e.g. via "Resume" on the Connect tab) works, and so Up/system-back
-                // from Home still lands correctly instead of exiting the app.
-                onBackToHome = { navController.navigate(Routes.HOME) },
+                // WITHOUT disconnecting — the socket (a Hilt singleton) stays alive
+                // regardless of back-stack shape. We pop back to the existing HOME
+                // entry instead of pushing a new one, so repeated connect/back
+                // cycles don't leak HOME+CONTROLLER pairs onto the stack.
+                onBackToHome = {
+                    navController.popBackStack(Routes.HOME, inclusive = false)
+                },
                 onNavigateCustomizer = { navController.navigate(Routes.CUSTOMIZER) }
             )
         }

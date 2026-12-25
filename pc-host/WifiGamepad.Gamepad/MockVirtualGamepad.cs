@@ -27,7 +27,7 @@ public sealed class MockVirtualGamepad : IVirtualGamepad
     public Task<bool> ConnectAsync(CancellationToken ct = default)
     {
         IsConnected = true;
-        Log.Warning("MockVirtualGamepad connected. This is a development stub — no real controller created.");
+        Log.Debug("MockVirtualGamepad connected. This is a development stub — no real controller created.");
         return Task.FromResult(true);
     }
 
@@ -35,7 +35,7 @@ public sealed class MockVirtualGamepad : IVirtualGamepad
     {
         ResetAll();
         IsConnected = false;
-        Log.Warning("MockVirtualGamepad disconnected.");
+        Log.Debug("MockVirtualGamepad disconnected.");
         return Task.CompletedTask;
     }
 

@@ -78,6 +78,14 @@ data class PingMessage(
     val timestamp: Long
 )
 
+/** Phone battery level, sent periodically so the dashboard can warn before it dies. */
+@Serializable
+data class BatteryMessage(
+    val type: String = "battery",
+    val percent: Int,
+    val charging: Boolean
+)
+
 // ─── PC → Android ─────────────────────────────────────────────────────────────
 
 @Serializable

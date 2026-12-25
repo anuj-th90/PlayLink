@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,9 +42,30 @@ fun ConnectTab(
     val ui by viewModel.ui.collectAsState()
     val cameraPermission = rememberPermissionState(android.Manifest.permission.CAMERA)
 
+    // POST_NOTIFICATIONS only exists as a runtime permission from API 33
+    // onward; ask once per cold start so the "Connected to PC" status
+    // notification actually has permission to show. Not required for the
+    // app to function, so a silent no-op if the system denies it.
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        val notificationPermission = rememberPermissionState(android.Manifest.permission.POST_NOTIFICATIONS)
+        LaunchedEffect(Unit) {
+            if (!notificationPermission.status.isGranted) {
+                notificationPermission.launchPermissionRequest()
+            }
+        }
+    }
+
+    // Only jump to the Controller screen the moment a NEW connection succeeds
+    // (Disconnected/Error/Connecting → Connected). If the user came back here
+    // via "Back to Home" while still connected, ui.connectionState is already
+    // Connected on first composition — without this edge check we'd bounce
+    // straight back into Controller and "Back" would look like it does nothing.
+    var wasConnected by rememberSaveable { mutableStateOf(ui.connectionState is ConnectionState.Connected) }
     LaunchedEffect(deepLinkUri) { deepLinkUri?.let { viewModel.handleDeepLink(it) } }
     LaunchedEffect(ui.connectionState) {
-        if (ui.connectionState is ConnectionState.Connected) onConnected()
+        val isConnected = ui.connectionState is ConnectionState.Connected
+        if (isConnected && !wasConnected) onConnected()
+        wasConnected = isConnected
     }
 
     if (ui.showQrScanner) {
@@ -52,6 +74,19 @@ fun ConnectTab(
         } else {
             LaunchedEffect(Unit) { cameraPermission.launchPermissionRequest() }
         }
+        return
+    }
+
+    // While connected (e.g. after tapping "Back to Home" from the gamepad
+    // screen), show a dedicated status view instead of the normal
+    // scan/PIN/discovery form — there's nothing to connect to, and the form
+    // below disables itself in this state anyway.
+    if (ui.connectionState is ConnectionState.Connected) {
+        ConnectedHomeView(
+            state = ui.connectionState as ConnectionState.Connected,
+            onResume = onConnected,
+            onDisconnect = viewModel::disconnect
+        )
         return
     }
 
@@ -273,6 +308,92 @@ fun RecentHostRow(
         IconButton(onClick = onForget, modifier = Modifier.size(28.dp)) {
             Icon(Icons.Default.Close, "Forget", tint = TextMuted, modifier = Modifier.size(16.dp))
         }
+    }
+}
+
+/**
+ * Shown on the Connect tab while already paired to a PC — e.g. after the user
+ * taps "Back to Home" from the gamepad screen without disconnecting. Gives
+ * them a window onto the live connection plus a way to actually end it,
+ * instead of silently re-showing the scan/PIN form they already used.
+ */
+@Composable
+private fun ConnectedHomeView(
+    state: ConnectionState.Connected,
+    onResume: () -> Unit,
+    onDisconnect: () -> Unit
+) {
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()) {
+            Text("🎮", fontSize = 48.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("PlayLink", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = GreenAccent)
+        }
+
+        SectionCard(title = "Connected") {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(modifier = Modifier
+                    .size(10.dp)
+                    .background(GreenAccent, androidx.compose.foundation.shape.CircleShape))
+                Text("Connected to ${state.host.name}", fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp, color = TextPrimary)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("${state.host.ip}:${state.host.port}", fontSize = 12.sp,
+                color = TextSecondary, fontFamily = FontFamily.Monospace)
+        }
+
+        Button(
+            onClick = onResume,
+            colors = ButtonDefaults.buttonColors(containerColor = GreenAccent, contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.SportsEsports, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Resume Controller", fontWeight = FontWeight.Bold)
+        }
+
+        OutlinedButton(
+            onClick = { showDisconnectConfirm = true },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
+            border = BorderStroke(1.dp, DangerRed),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.WifiOff, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Disconnect", fontWeight = FontWeight.SemiBold)
+        }
+    }
+
+    if (showDisconnectConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDisconnectConfirm = false },
+            containerColor = BackgroundCard,
+            title = { Text("Disconnect?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("This will end the connection to your PC.", color = TextSecondary, fontSize = 13.sp) },
+            confirmButton = {
+                Button(
+                    onClick = { showDisconnectConfirm = false; onDisconnect() },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                ) { Text("Disconnect") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisconnectConfirm = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary)) {
+                    Text("Stay Connected")
+                }
+            }
+        )
     }
 }
 

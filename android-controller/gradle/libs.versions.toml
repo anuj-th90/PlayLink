@@ -14,8 +14,12 @@ hilt-navigation = "1.2.0"
 camera = "1.4.1"
 mlkit-barcode = "17.3.0"
 accompanist = "0.36.0"
+androidx-core = "1.15.0"
 
 [libraries]
+# AndroidX Core (NotificationCompat, ActivityCompat, etc.)
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "androidx-core" }
+
 # Compose
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }

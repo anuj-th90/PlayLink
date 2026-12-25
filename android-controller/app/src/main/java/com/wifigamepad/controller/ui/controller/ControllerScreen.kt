@@ -32,9 +32,11 @@ fun ControllerScreen(
     onNavigateCustomizer: () -> Unit,
     viewModel: ControllerViewModel = hiltViewModel()
 ) {
-    val input     by viewModel.input.collectAsState()
-    val connState by viewModel.connectionState.collectAsState()
-    val layout    by viewModel.layout.collectAsState()
+    val input       by viewModel.input.collectAsState()
+    val connState   by viewModel.connectionState.collectAsState()
+    val layout      by viewModel.layout.collectAsState()
+    val latencyMs   by viewModel.latencyMs.collectAsState()
+    val showLatency by viewModel.showLatency.collectAsState()
 
     var showMenu              by remember { mutableStateOf(false) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
@@ -103,6 +105,7 @@ fun ControllerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ConnectionDot(connState)
+                    if (showLatency) LatencyBadge(latencyMs)
                     IconButton(
                         onClick = { showMenu = true },
                         modifier = Modifier
@@ -338,6 +341,30 @@ private fun ConnectionDot(state: ConnectionState) {
         Box(modifier = Modifier.size(8.dp).background(color, CircleShape))
         Text(if (state is ConnectionState.Connected) "Connected" else "…", fontSize = 11.sp, color = color)
     }
+}
+
+/**
+ * Round-trip latency to the PC, measured from the existing ping/pong
+ * heartbeat (sent every few seconds — see GamepadWebSocketClient) rather than
+ * per-input, so this is a coarse "is the link currently healthy" indicator,
+ * not a live per-frame figure. Only shown when the user enables
+ * Settings → "Show latency" (prefs.showLatency); null while no pong has
+ * arrived yet for this session (right after connecting).
+ */
+@Composable
+private fun LatencyBadge(latencyMs: Long?) {
+    val color = when {
+        latencyMs == null -> TextSecondary
+        latencyMs <= 50L   -> GreenAccent
+        latencyMs <= 120L  -> OrangeAccent
+        else               -> DangerRed
+    }
+    Text(
+        text = latencyMs?.let { "${it}ms" } ?: "—",
+        fontSize = 11.sp,
+        color = color,
+        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+    )
 }
 
 @Composable

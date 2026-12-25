@@ -46,6 +46,9 @@ android {
 }
 
 dependencies {
+    // AndroidX Core (NotificationCompat, ActivityCompat — used by ConnectionNotifier)
+    implementation(libs.androidx.core.ktx)
+
     // Compose BOM
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)

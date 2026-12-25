@@ -9,6 +9,7 @@ import com.wifigamepad.controller.domain.model.ConnectionState
 import com.wifigamepad.controller.domain.model.DiscoveredHost
 import com.wifigamepad.controller.network.GamepadWebSocketClient
 import com.wifigamepad.controller.network.UdpDiscoveryService
+import com.wifigamepad.controller.notification.ConnectionNotifier
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -31,7 +32,8 @@ data class ConnectionUiState(
 class ConnectionViewModel @Inject constructor(
     private val discovery: UdpDiscoveryService,
     private val wsClient: GamepadWebSocketClient,
-    private val prefs: PreferencesRepository
+    private val prefs: PreferencesRepository,
+    private val connectionNotifier: ConnectionNotifier
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(ConnectionUiState())
@@ -76,6 +78,7 @@ class ConnectionViewModel @Inject constructor(
                 if (state is ConnectionState.Connected) {
                     prefs.rememberHost(state.host.name, state.host.ip, state.host.port)
                 }
+                connectionNotifier.onConnectionStateChanged(state)
             }
         }
 

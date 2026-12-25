@@ -45,6 +45,7 @@ public static class MessageType
     public const string Pong = "pong";
     public const string Disconnect = "disconnect";
     public const string Rumble = "rumble";
+    public const string Battery = "battery";
 }
 
 // ─── Android → PC messages ────────────────────────────────────────────────────
@@ -108,6 +109,17 @@ public sealed class PingMessage
 {
     [JsonPropertyName("type")] public string Type => MessageType.Ping;
     [JsonPropertyName("timestamp")] public long Timestamp { get; init; }
+}
+
+/// <summary>
+/// Phone battery level, sent periodically (and on significant change) so the
+/// dashboard can warn before the controller dies mid-session.
+/// </summary>
+public sealed class BatteryMessage
+{
+    [JsonPropertyName("type")] public string Type => MessageType.Battery;
+    [JsonPropertyName("percent")] public int Percent { get; init; }
+    [JsonPropertyName("charging")] public bool Charging { get; init; }
 }
 
 // ─── PC → Android messages ────────────────────────────────────────────────────

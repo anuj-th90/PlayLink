@@ -38,16 +38,41 @@ public sealed class UdpBeaconService : IUdpBeaconService
         var beaconBytes = Encoding.UTF8.GetBytes(beaconJson);
 
         IsBroadcasting = true;
-        _broadcastTask = BroadcastLoopAsync(beaconBytes, _cts.Token);
+        _broadcastTask = BroadcastLoopAsync(beaconBytes, ipAddress, _cts.Token);
 
-        Log.Information("UDP beacon started on port {Port}, broadcasting as {Host}", DiscoveryPort, hostName);
+        Log.Information("UDP beacon started on port {Port}, broadcasting as {Host} via {Ip}", DiscoveryPort, hostName, ipAddress);
         await Task.CompletedTask;
     }
 
-    private static async Task BroadcastLoopAsync(byte[] payload, CancellationToken ct)
+    private static async Task BroadcastLoopAsync(byte[] payload, string localIp, CancellationToken ct)
     {
+        // IMPORTANT: a plain `new UdpClient()` with no explicit bind lets
+        // Windows' routing table pick whichever network interface it thinks
+        // is the default route for 255.255.255.255 — on any machine with
+        // more than one adapter (very common: a VPN client, Hyper-V/WSL,
+        // VirtualBox/Docker virtual switches, a second NIC) that is often
+        // NOT the Wi-Fi/Ethernet adapter actually on the same LAN as the
+        // phone. The beacon would then go out silently on the wrong
+        // interface — the server logs "beacon started" and looks fine, but
+        // the Android app never sees a single packet. We already know the
+        // correct adapter's IP (NetworkInfoService picked it, and it's what
+        // we advertise inside the beacon payload itself), so bind the
+        // sending socket to that specific local address to force the
+        // broadcast out the right interface.
         using var udp = new UdpClient();
         udp.EnableBroadcast = true;
+        try
+        {
+            if (IPAddress.TryParse(localIp, out var bindAddress) && !bindAddress.Equals(IPAddress.Loopback))
+            {
+                udp.Client.Bind(new IPEndPoint(bindAddress, 0));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Could not bind UDP beacon socket to {Ip}, falling back to default interface: {Message}", localIp, ex.Message);
+        }
+
         var endpoint = new IPEndPoint(IPAddress.Broadcast, DiscoveryPort);
 
         while (!ct.IsCancellationRequested)

@@ -30,6 +30,12 @@ public sealed partial class DashboardViewModel : ViewModelBase
     [ObservableProperty] private string _deviceAddress = string.Empty;
     [ObservableProperty] private string _connectionStatusColor = "#FF666666";
     [ObservableProperty] private string _connectedSince = string.Empty;
+    [ObservableProperty] private string _batteryText = string.Empty;
+    [ObservableProperty] private string _batteryColor = "#FF8A8A93";
+    [ObservableProperty] private bool _showBattery;
+    [ObservableProperty] private string _latencyText = string.Empty;
+    [ObservableProperty] private string _latencyColor = "#FF8A8A93";
+    [ObservableProperty] private bool _showLatency;
 
     // ─── Virtual gamepad ──────────────────────────────────────────────────────
     [ObservableProperty] private string _gamepadAdapterName = "—";
@@ -42,6 +48,11 @@ public sealed partial class DashboardViewModel : ViewModelBase
     public ObservableCollection<KnownDevice> KnownDevices { get; } = [];
     public bool HasKnownDevices => KnownDevices.Count > 0;
 
+    // Updating LatencyText on every input message (up to 60Hz) would churn
+    // the binding for no visual benefit — refresh it at most this often.
+    private static readonly TimeSpan LatencyRefreshInterval = TimeSpan.FromSeconds(1);
+    private DateTime _lastLatencyRefresh = DateTime.MinValue;
+
     public DashboardViewModel(HostService host, IVirtualGamepad gamepad)
     {
         _host = host;
@@ -53,8 +64,34 @@ public sealed partial class DashboardViewModel : ViewModelBase
         _host.DeviceDisconnected += (_, reason) => OnUi(() => OnDeviceDisconnected(reason));
         _host.StatusMessage += msg => OnUi(() => StatusMessage = msg);
         _host.KnownDevicesChanged += (_, _) => OnUi(RefreshKnownDevices);
+        _host.BatteryUpdated += (_, device) => OnUi(() => OnBatteryUpdated(device));
+        _host.StateUpdated += (_, _) => OnUi(RefreshLatencyIfDue);
 
         RefreshKnownDevices();
+    }
+
+    private void RefreshLatencyIfDue()
+    {
+        if (!IsDeviceConnected) return;
+        var now = DateTime.UtcNow;
+        if (now - _lastLatencyRefresh < LatencyRefreshInterval) return;
+        _lastLatencyRefresh = now;
+
+        var avg = _host.AverageLatencyMs;
+        if (avg <= 0)
+        {
+            ShowLatency = false;
+            return;
+        }
+
+        ShowLatency = true;
+        LatencyText = $"{avg:F0} ms";
+        LatencyColor = avg switch
+        {
+            <= 50  => "#FF00D084",
+            <= 120 => "#FFF5A623",
+            _      => "#FFE5484D"
+        };
     }
 
     private void RefreshKnownDevices()
@@ -116,7 +153,12 @@ public sealed partial class DashboardViewModel : ViewModelBase
         ServerStatusColor = "#FF00D084";
         PairingPin = _host.GetPairingPin();
         GamepadAdapterName = _gamepad.AdapterName;
-        IsGamepadConnected = _gamepad.IsConnected;
+        // The virtual controller is no longer registered at server start —
+        // it's only created once a device actually pairs (see HostService),
+        // so Windows/Steam don't see "Xbox 360 Controller connected" before
+        // a phone is attached. IsGamepadConnected therefore starts false and
+        // flips true in OnDeviceConnected/OnDeviceDisconnected below.
+        IsGamepadConnected = false;
         StatusMessage = $"Server running on {LocalIp}:{Port}";
 
         try
@@ -157,6 +199,9 @@ public sealed partial class DashboardViewModel : ViewModelBase
         ConnectionStatusColor = "#FF00D084";
         ConnectedSince = device.ConnectedAt.ToLocalTime().ToString("HH:mm:ss");
         StatusMessage = $"Connected: {device.DisplayName}";
+        // The virtual controller is registered as part of the same pairing
+        // flow that raised this event (see HostService.HandlePairAsync).
+        IsGamepadConnected = _gamepad.IsConnected;
         DisconnectDeviceCommand.NotifyCanExecuteChanged();
     }
 
@@ -167,7 +212,32 @@ public sealed partial class DashboardViewModel : ViewModelBase
         DeviceAddress = string.Empty;
         ConnectionStatusColor = "#FF666666";
         ConnectedSince = string.Empty;
+        ShowBattery = false;
+        BatteryText = string.Empty;
+        ShowLatency = false;
+        LatencyText = string.Empty;
+        _lastLatencyRefresh = DateTime.MinValue;
+        // Set directly rather than reading _gamepad.IsConnected — its
+        // DisconnectAsync() is fired without awaiting alongside this event
+        // (HostService), so it may not have completed by the time this
+        // handler runs on the UI thread.
+        IsGamepadConnected = false;
         StatusMessage = $"Device disconnected: {reason}";
         DisconnectDeviceCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnBatteryUpdated(ConnectedDevice device)
+    {
+        if (!IsDeviceConnected || device.BatteryPercent is not int pct) return;
+
+        ShowBattery = true;
+        var chargingSuffix = device.BatteryCharging ? " ⚡" : "";
+        BatteryText = $"{pct}%{chargingSuffix}";
+        BatteryColor = pct switch
+        {
+            <= 15 when !device.BatteryCharging => "#FFE5484D",
+            <= 30 when !device.BatteryCharging => "#FFF5A623",
+            _ => "#FF8A8A93"
+        };
     }
 }

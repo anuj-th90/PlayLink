@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
 
+    <!-- "Connected to PC" status notification (Android 13+ requires runtime consent) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
     <application
         android:name=".PlayLinkApplication"
         android:allowBackup="true"

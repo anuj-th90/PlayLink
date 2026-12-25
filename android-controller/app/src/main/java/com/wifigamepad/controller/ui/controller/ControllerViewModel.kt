@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wifigamepad.controller.data.ControllerLayout
 import com.wifigamepad.controller.data.PreferencesRepository
+import com.wifigamepad.controller.data.TriggerMode
 import com.wifigamepad.controller.domain.model.*
 import com.wifigamepad.controller.haptics.RumbleController
 import com.wifigamepad.controller.network.GamepadWebSocketClient
@@ -23,6 +24,10 @@ class ControllerViewModel @Inject constructor(
     // ─── Settings ─────────────────────────────────────────────────────────────
     private val _deadZone    = MutableStateFlow(0.08f)
     private val _sensitivity = MutableStateFlow(1.0f)
+    // Both triggerMode and inputRate (below) were previously stored by
+    // SettingsViewModel/PreferencesRepository but never actually read
+    // anywhere — changing them in Settings had no effect.
+    private val _triggerMode = MutableStateFlow(TriggerMode.ANALOG)
 
     // ─── Layout ───────────────────────────────────────────────────────────────
     val layout: StateFlow<ControllerLayout> = prefs.controllerLayout
@@ -33,6 +38,9 @@ class ControllerViewModel @Inject constructor(
     val input: StateFlow<ControllerInput> = _input.asStateFlow()
 
     val connectionState = wsClient.connectionState
+    val latencyMs: StateFlow<Long?> = wsClient.latencyMs
+    val showLatency: StateFlow<Boolean> = prefs.showLatency
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     init {
         viewModelScope.launch { prefs.deadZone.collect { _deadZone.value = it } }
@@ -40,6 +48,14 @@ class ControllerViewModel @Inject constructor(
         viewModelScope.launch { _input.collect { wsClient.sendInput(it) } }
         viewModelScope.launch { prefs.vibration.collect { rumbleController.setEnabled(it) } }
         viewModelScope.launch { wsClient.rumbleEvents.collect { rumbleController.onRumble(it) } }
+        viewModelScope.launch {
+            prefs.triggerMode.collect { name ->
+                _triggerMode.value = runCatching { TriggerMode.valueOf(name) }.getOrDefault(TriggerMode.ANALOG)
+            }
+        }
+        // inputRateHz governs GamepadWebSocketClient's send throttle directly —
+        // no local copy needed, the ViewModel has nothing else to do with it.
+        viewModelScope.launch { prefs.inputRateHz.collect { wsClient.setInputRateHz(it) } }
     }
 
     override fun onCleared() {
@@ -75,8 +91,20 @@ class ControllerViewModel @Inject constructor(
 
     // ─── Trigger events ───────────────────────────────────────────────────────
 
-    fun onLeftTrigger(value: Float)  { _input.update { it.copy(triggers = it.triggers.copy(lt = value.coerceIn(0f, 1f))) } }
-    fun onRightTrigger(value: Float) { _input.update { it.copy(triggers = it.triggers.copy(rt = value.coerceIn(0f, 1f))) } }
+    fun onLeftTrigger(value: Float)  { _input.update { it.copy(triggers = it.triggers.copy(lt = applyTriggerMode(value))) } }
+    fun onRightTrigger(value: Float) { _input.update { it.copy(triggers = it.triggers.copy(rt = applyTriggerMode(value))) } }
+
+    private fun applyTriggerMode(value: Float): Float {
+        val clamped = value.coerceIn(0f, 1f)
+        return when (_triggerMode.value) {
+            TriggerMode.ANALOG  -> clamped
+            // Snap to a binary 0/1 at the halfway point, matching an Xbox
+            // controller's "digital trigger" accessibility/compatibility mode
+            // for games that only read trigger-as-button rather than a
+            // pressure curve.
+            TriggerMode.DIGITAL -> if (clamped >= 0.5f) 1f else 0f
+        }
+    }
 
     // ─── Joystick events ──────────────────────────────────────────────────────
 

@@ -44,6 +44,9 @@ public sealed class HostService : IAsyncDisposable
     public event EventHandler<ControllerState>? StateUpdated;
     public event Action<string>? StatusMessage;
 
+    /// <summary>Raised whenever the connected device's battery level/charging state changes.</summary>
+    public event EventHandler<ConnectedDevice>? BatteryUpdated;
+
     /// <summary>Raised whenever the known-device list changes (remember/forget/clear).</summary>
     public event EventHandler? KnownDevicesChanged;
 
@@ -118,11 +121,21 @@ public sealed class HostService : IAsyncDisposable
         // Start WebSocket server
         await _wsServer.StartAsync(WebSocketPort, _cts.Token);
 
-        // Connect virtual gamepad
+        // Probe the virtual gamepad driver now (so the dashboard can warn
+        // immediately if ViGEmBus isn't installed), but don't leave the
+        // virtual Xbox 360 controller registered yet — that would make it
+        // appear to Windows/Steam/games as soon as the server starts, before
+        // any phone has actually paired. The real connect happens in
+        // HandlePairAsync below, once a device is actually controlling it,
+        // and it's torn down again on disconnect.
         var gamepadOk = await _gamepad.ConnectAsync(_cts.Token);
         if (!gamepadOk)
         {
             StatusMessage?.Invoke($"⚠ Virtual gamepad using MOCK adapter. Install ViGEmBus for real controller support.");
+        }
+        else
+        {
+            await _gamepad.DisconnectAsync(_cts.Token);
         }
 
         // Start UDP beacon
@@ -176,7 +189,6 @@ public sealed class HostService : IAsyncDisposable
         // Clear state first to prevent duplicate event notifications
         ConnectedDevice = null;
 
-        _gamepad.ResetAll();
         _inputService.Reset();
         _lastLargeMotor = 0;
         _lastSmallMotor = 0;
@@ -186,6 +198,10 @@ public sealed class HostService : IAsyncDisposable
 
         await _wsServer.SendAsync(msg);
         await _wsServer.DisconnectClientAsync(reason);
+
+        // Unregister the virtual controller so Windows/Steam see it vanish
+        // along with the phone, instead of staying "connected" and idle.
+        await _gamepad.DisconnectAsync();
 
         DeviceDisconnected?.Invoke(this, reason);
 
@@ -211,17 +227,20 @@ public sealed class HostService : IAsyncDisposable
             e.RemoteAddress,
             e.Reason);
 
-        // If already cleared by DisconnectClientAsync(),
-        // the disconnect event has already been handled.
+        // If already cleared by DisconnectClientAsync() or
+        // HandleClientInitiatedDisconnect(), the disconnect event has
+        // already been handled.
         if (ConnectedDevice is null)
             return;
 
-        _gamepad.ResetAll();
         _inputService.Reset();
         _lastLargeMotor = 0;
         _lastSmallMotor = 0;
 
         ConnectedDevice = null;
+
+        // Unregister the virtual controller — see DisconnectClientAsync for why.
+        _ = _gamepad.DisconnectAsync();
 
         DeviceDisconnected?.Invoke(this, e.Reason);
     }
@@ -243,6 +262,14 @@ public sealed class HostService : IAsyncDisposable
                 await HandlePingAsync(e.Message);
                 break;
 
+            case MessageType.Battery:
+                HandleBattery(e.Message);
+                break;
+
+            case MessageType.Disconnect:
+                HandleClientInitiatedDisconnect(e.Message);
+                break;
+
             default:
                 Log.Warning("Unknown message type: {Type}", msgType);
                 break;
@@ -260,6 +287,17 @@ public sealed class HostService : IAsyncDisposable
 
         if (success)
         {
+            // Only register the virtual Xbox 360 controller with the driver
+            // now, on an actual pairing — not at server start. Otherwise
+            // Windows (and anything watching for controller hotplug, like
+            // Steam) sees "Xbox 360 Controller connected" the moment the
+            // server starts, before any phone is actually attached to it.
+            var gamepadOk = await _gamepad.ConnectAsync();
+            if (!gamepadOk)
+            {
+                StatusMessage?.Invoke("⚠ Virtual gamepad using MOCK adapter. Install ViGEmBus for real controller support.");
+            }
+
             ConnectedDevice = new ConnectedDevice
             {
                 DeviceName = msg.DeviceName,
@@ -310,6 +348,53 @@ public sealed class HostService : IAsyncDisposable
         await _wsServer.SendAsync(
             ProtocolSerializer.Serialize(pong));
     }
+    private void HandleBattery(string json)
+    {
+        if (ConnectedDevice is null) return;
+
+        var msg = ProtocolSerializer.Deserialize<BatteryMessage>(json);
+        if (msg is null) return;
+
+        ConnectedDevice.BatteryPercent = msg.Percent;
+        ConnectedDevice.BatteryCharging = msg.Charging;
+        BatteryUpdated?.Invoke(this, ConnectedDevice);
+
+        if (!msg.Charging && msg.Percent is > 0 and <= 15)
+            StatusMessage?.Invoke($"⚠ {ConnectedDevice.DeviceName} battery at {msg.Percent}% — plug in soon.");
+    }
+
+    /// <summary>
+    /// The Android app sends a "disconnect" message right before it closes its
+    /// WebSocket (user tapped Disconnect in-app, or backgrounded/exited the
+    /// app). We must clear our state here rather than waiting for the TCP
+    /// close to propagate through the receive loop — otherwise ConnectedDevice
+    /// and the virtual gamepad stay "occupied" for however long that close
+    /// takes (or indefinitely, if it never cleanly completes), and the next
+    /// pairing attempt from the same device is silently rejected while the PC
+    /// UI still shows "Connected".
+    /// </summary>
+    private void HandleClientInitiatedDisconnect(string json)
+    {
+        if (ConnectedDevice is null) return;
+
+        var msg = ProtocolSerializer.Deserialize<DisconnectMessage>(json);
+        var reason = msg?.Reason ?? "client_disconnect";
+        var device = ConnectedDevice;
+
+        _inputService.Reset();
+        _lastLargeMotor = 0;
+        _lastSmallMotor = 0;
+
+        ConnectedDevice = null;
+
+        // Unregister the virtual controller — see DisconnectClientAsync for why.
+        _ = _gamepad.DisconnectAsync();
+
+        Log.Information("Device {Device} disconnected (client-initiated): {Reason}",
+            device.DisplayName, reason);
+        DeviceDisconnected?.Invoke(this, reason);
+    }
+
     public async Task ForgetKnownDeviceAsync(string deviceName, string address)
     {
         await _knownDevices.ForgetAsync(deviceName, address);
@@ -356,10 +441,6 @@ public sealed class HostService : IAsyncDisposable
                     StatusMessage?.Invoke($"⚠ Connection timed out ({device.DeviceName} silent for {idle.TotalSeconds:F0}s)");
                     await DisconnectClientAsync().ConfigureAwait(false);
                 }
-                Log.Information(
-                "Watchdog: Device={Device}, Idle={Idle:F1}s",
-                device.DeviceName,
-                idle.TotalSeconds);
             }
         }
         catch (OperationCanceledException)
